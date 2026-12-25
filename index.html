@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calendario por voz</title>
+<link rel="icon" href="icono-192.png">
+<link rel="manifest" href="oaky.webmanifest">
+<meta name="theme-color" content="#f4f6f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141817" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="style.css">
+<script src="https://accounts.google.com/gsi/client" async></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js" integrity="sha384-qOkzR5Ke/XkQxuGVJ9hpFEpDlcoLtWwVYhnJf06cLIZa2vaIptSqaubivErzmD5O" crossorigin="anonymous" defer></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <span id="status"></span>
+  <button id="connect" hidden>Conectar</button>
+  <button id="gear" class="plain">Ajustes</button>
+</header>
+<main>
+  <button id="mic" aria-label="Hablar"></button>
+  <p id="hint">Pulsa y habla</p>
+  <form id="form">
+    <input id="text" autocomplete="off" aria-label="Orden" placeholder="…o escribe: qué tengo mañana">
+    <button>Enviar</button>
+  </form>
+  <p id="answer" role="status">Prueba con «qué tengo mañana», «añade dentista el viernes a las 5» o «mueve dentista al lunes a las 10».</p>
+  <div id="list"></div>
+  <div id="confirm" hidden>
+    <button id="yes">Sí, confirmar</button>
+    <button id="no" class="plain">No</button>
+  </div>
+  <label class="speak"><input type="checkbox" id="speak"> Responder en voz alta</label>
+  <label class="voice">Voz <select id="voice"></select></label>
+</main>
+
+<dialog id="settings">
+  <h2>Conectar con Google Calendar</h2>
+  <p>Solo se hace una vez y es gratis. No hace falta tarjeta.</p>
+  <ol>
+    <li>Crea un proyecto en <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud</a>.</li>
+    <li>Activa la <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">API de Google Calendar</a>.</li>
+    <li>En <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a>, pulsa «Comenzar» y elige público <b>Externo</b>. Después, en «Público», añade tu correo como usuario de prueba.</li>
+    <li>En <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Clientes</a>, crea uno de tipo <b>Aplicación web</b> y pon como «Origen autorizado de JavaScript»: <code id="origin"></code></li>
+    <li>Copia aquí el <b>ID de cliente</b> (no el secreto):</li>
+  </ol>
+  <input id="clientId" autocomplete="off" aria-label="ID de cliente" placeholder="….apps.googleusercontent.com">
+  <p id="idError" role="alert"></p>
+  <div class="row">
+    <button id="save">Guardar</button>
+    <button id="close" class="plain">Cerrar</button>
+    <a href="./?demo">Probar sin conectar</a>
+  </div>
+</dialog>
+</body>
+</html>

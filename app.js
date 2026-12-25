@@ -1,0 +1,366 @@
+import { COLORS, joinSpeech, interpret, filterEvents, matchesTime, reschedule, fold, addDays, midnight } from './parser.js';
+import { GoogleCalendar, DemoCalendar, AuthNeeded } from './calendar.js';
+import { crearOaky } from './oaky.js';
+
+const $ = id => document.getElementById(id);
+const demo = new URLSearchParams(location.search).has('demo');
+let clientId = localStorage.getItem('clientId') || '';
+let cal = demo ? new DemoCalendar() : clientId ? new GoogleCalendar(clientId) : null;
+let pending = null;      // { run } a la espera de un sí o un no
+let choices = null;      // { events, pick } a la espera de elegir un evento
+let retry = null;        // orden que se repite tras conectar
+let busy = false;
+let voice = null;        // frase que se está diciendo en voz alta
+let doneUntil = 0;       // hasta cuándo celebra Oaky un cambio hecho
+
+const oaky = crearOaky($('mic'));
+function mood() {
+  oaky.estado(rec ? 'escucha' : busy ? 'piensa' : Date.now() < doneUntil ? 'hecho' : voice ? 'habla' : pending || choices ? 'pregunta' : 'reposo');
+}
+
+// ---------- Textos ----------
+const dayFmt = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+const timeFmt = new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit' });
+const same = (a, b) => midnight(a).getTime() === midnight(b).getTime();
+
+function dayName(d) {
+  const now = new Date();
+  const base = dayFmt.format(d) + (d.getFullYear() !== now.getFullYear() ? ' de ' + d.getFullYear() : '');
+  if (same(d, now)) return 'hoy, ' + base;
+  if (same(d, addDays(now, 1))) return 'mañana, ' + base;
+  return 'el ' + base;
+}
+function hours(e) {
+  if (e.allDay) return 'todo el día';
+  return `de ${timeFmt.format(e.start)} a ${timeFmt.format(e.end)}${same(e.start, e.end) ? '' : ' del día siguiente'}`;
+}
+function describe(e) {
+  const last = addDays(e.end, -1);
+  if (e.allDay && last > e.start) return `desde ${dayName(e.start)}, hasta ${dayName(last)}, todo el día`;
+  return `${dayName(e.start)}, ${hours(e)}`;
+}
+
+// ---------- Voz ----------
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;          // escucha en curso: { finish(), cancel() }
+
+// Cuánto silencio espera Oaky antes de dar la frase por terminada (milisegundos).
+const PAUSE = 2500;
+const PAUSE_ANSWER = 900;   // tras un simple "sí" o "no"
+const NO_VOICE = 8000;      // si no se dice nada
+
+function listen() {
+  if (!Recognition) return say('Este navegador no reconoce la voz. Usa Microsoft Edge en el ordenador o Chrome en el móvil, o escribe la orden.');
+  if (rec) { rec.finish(); return; }
+  speechSynthesis.cancel();
+  const engine = new Recognition();
+  engine.lang = 'es-ES';
+  engine.interimResults = true;
+  engine.continuous = true;
+  let before = '';       // lo dicho antes de que el navegador cortara y se reanudara
+  let text = '';
+  let failure = '';
+  let over = false;
+  let timer;
+  const all = () => `${before} ${text}`.replace(/\s+/g, ' ').trim();
+  const wait = ms => { clearTimeout(timer); timer = setTimeout(() => session.finish(), ms); };
+  const close = use => {
+    if (rec !== session) return;
+    rec = null;
+    over = true;
+    clearTimeout(timer);
+    mood();
+    $('hint').classList.remove('on');
+    $('hint').textContent = 'Pulsa y habla';
+    if (!use) return;
+    if (failure) say(failure);
+    else if (all()) handle(all());
+  };
+  const session = {
+    finish() {
+      if (over) return;
+      over = true;
+      engine.stop();
+      // Normalmente cierra onend; esto evita quedarse escuchando si no llega.
+      clearTimeout(timer);
+      timer = setTimeout(() => close(true), 1500);
+    },
+    cancel() { close(false); engine.abort(); },
+  };
+  engine.onresult = ev => {
+    if (rec !== session) return;
+    text = joinSpeech([...ev.results].map(r => r[0].transcript));
+    $('text').value = all();
+    if (over) return;
+    const f = plain(all());
+    wait(pending && (YES.test(f) || NO.test(f)) ? PAUSE_ANSWER : PAUSE);
+  };
+  engine.onerror = ev => {
+    failure = {
+      'not-allowed': 'No tengo permiso para usar el micrófono. Actívalo en el icono junto a la dirección de la página.',
+      'audio-capture': 'No encuentro ningún micrófono.',
+      network: 'El reconocimiento de voz necesita conexión a internet.',
+    }[ev.error] || '';
+  };
+  engine.onend = () => {
+    if (over || failure) return close(true);
+    // El navegador ha cortado antes de tiempo: se sigue escuchando.
+    before = all();
+    text = '';
+    setTimeout(() => {
+      if (over) return;
+      try { engine.start(); } catch { close(true); }
+    }, 100);
+  };
+  rec = session;
+  mood();
+  $('hint').classList.add('on');
+  $('hint').textContent = 'Te escucho… Púlsame si ya has terminado';
+  wait(NO_VOICE);
+  engine.start();
+}
+// Voces de mejor a peor: naturales de España, otras de España, naturales de otros países.
+const langOf = v => v.lang.replace('_', '-');   // Android escribe es_ES
+const PREFERRED = ['Ximena', 'Elvira', 'Álvaro'];
+function voices() {
+  const natural = v => /natural/i.test(v.name);
+  const score = v => {
+    const i = PREFERRED.findIndex(n => v.name.includes(n));
+    return (langOf(v) === 'es-ES' ? 0 : 100) + (natural(v) ? 0 : 50) + (i < 0 ? 10 : i);
+  };
+  return speechSynthesis.getVoices()
+    .filter(v => langOf(v) === 'es-ES' || (v.lang.startsWith('es') && natural(v)))
+    .sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name));
+}
+function currentVoice() {
+  const all = voices();
+  return all.find(v => v.name === localStorage.getItem('voice')) || all[0];
+}
+function fillVoices() {
+  const country = new Intl.DisplayNames('es', { type: 'region' });
+  const current = currentVoice();
+  $('voice').replaceChildren(...voices().map(v => {
+    const name = v.name.replace(/^Microsoft /, '').replace(/ Online.*| - .*/, '');
+    const label = name + ' (' + country.of(v.lang.slice(-2)) + (/^Microsoft (?!.*natural)/i.test(v.name) ? ', básica)' : ')');
+    return new Option(label, v.name, false, v === current);
+  }));
+  $('voice').disabled = !current;
+}
+
+function say(message, then) {
+  if (rec) rec.cancel();   // para que Oaky no se oiga a sí mismo
+  $('answer').textContent = message;
+  mood();
+  if (!$('speak').checked || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(message);
+  u.lang = 'es-ES';
+  const chosen = currentVoice();
+  if (chosen) { u.voice = chosen; u.lang = langOf(chosen); }
+  u.rate = 0.95;
+  const finish = () => { if (voice === u) { voice = null; mood(); } };
+  u.onstart = () => { voice = u; mood(); };
+  u.onerror = finish;
+  u.onend = () => { finish(); if (then) then(); };
+  speechSynthesis.speak(u);
+}
+
+// ---------- Pantalla ----------
+function card(e, onPick) {
+  const el = document.createElement(onPick ? 'button' : 'div');
+  el.className = 'event';
+  const t = document.createElement('strong');
+  t.textContent = e.title;
+  const d = document.createElement('span');
+  d.textContent = describe(e);
+  const color = COLORS[e.color];
+  if (color) {
+    el.style.setProperty('--event', color.hex);
+    d.textContent += ' · ' + color.name;
+  }
+  el.append(t, d);
+  if (onPick) el.onclick = onPick;
+  return el;
+}
+function reset() {
+  pending = null;
+  choices = null;
+  $('list').replaceChildren();
+  $('confirm').hidden = true;
+}
+function ask(message, preview, run) {
+  reset();
+  pending = { run };
+  $('list').replaceChildren(card(preview));
+  $('confirm').hidden = false;
+  const p = pending;
+  say(message + ' ¿Lo confirmo?', () => { if (pending === p && !rec && !busy) listen(); });
+}
+
+// ---------- Órdenes ----------
+const YES = /^(?:(?:si|vale|ok|okay|confirma|confirmar|confirmo|confirmado|correcto|adelante|claro|hazlo|perfecto|de acuerdo)\s*)+$/;
+const NO = /^(?:(?:no|cancela|cancelar|olvidalo|dejalo|nada|para)\s*)+$/;
+const plain = s => fold(s).replace(/[.,;!?¡¿]/g, ' ').replace(/\s+/g, ' ').trim();
+const ORDER = [/\b(?:1|uno|una|primer[oa]?)\b/, /\b(?:2|dos|segund[oa])\b/, /\b(?:3|tres|tercer[oa]?)\b/, /\b(?:4|cuatro|cuart[oa])\b/, /\b(?:5|cinco|quint[oa])\b/];
+
+async function handle(phrase) {
+  if (busy) return;
+  const f = plain(phrase);
+  if (!f) return;
+  $('text').value = phrase;
+  if (pending && YES.test(f)) return confirmPending();
+  if ((pending || choices) && NO.test(f)) { reset(); return say('De acuerdo, no hago nada.'); }
+  if (choices && f.split(' ').length <= 3) {
+    const i = ORDER.findIndex(r => r.test(f));
+    if (i >= 0 && choices.events[i]) return choices.pick(choices.events[i]);
+  }
+  reset();
+  if (!cal) { openSettings(); return say('Primero hay que configurar el acceso a Google Calendar.'); }
+  await guarded(() => execute(interpret(phrase)), () => handle(phrase));
+}
+
+async function guarded(work, again) {
+  busy = true;
+  mood();
+  document.body.classList.add('busy');
+  try { await work(); } catch (e) {
+    if (e instanceof AuthNeeded) {
+      retry = again;
+      say('Necesito conectar con Google. Pulsa el botón Conectar.');
+    } else {
+      console.error(e);
+      say(e instanceof TypeError ? 'No he podido contactar con Google Calendar. Revisa la conexión a internet.' : e.message);
+    }
+  } finally {
+    busy = false;
+    mood();
+    document.body.classList.remove('busy');
+    refresh();
+  }
+}
+
+function confirmPending() {
+  if (!pending || busy) return;
+  const p = pending;
+  speechSynthesis.cancel();
+  if (rec) rec.cancel();
+  return guarded(async () => {
+    const done = await p.run();
+    reset();
+    doneUntil = Date.now() + 1600;
+    setTimeout(mood, 1650);
+    say(done);
+  }, confirmPending);
+}
+
+async function execute(i) {
+  if (i.type === 'error') return say(i.message);
+  if (i.type === 'read') return read(i);
+  if (i.type === 'create') {
+    return ask(`Voy a crear "${i.title}", ${describe(i)}${COLORS[i.color] ? `, en ${COLORS[i.color].name}` : ""}.`, i, async () => { await cal.insert(i); return 'Hecho. Evento creado.'; });
+  }
+  const from = i.when.date ? i.when.date.from : midnight(new Date());
+  const to = i.when.date ? i.when.date.to : addDays(new Date(), 365);
+  let found = filterEvents(await cal.list(from, to), i.words).filter(e => matchesTime(e, i.when));
+  if (i.next) found = found.filter(e => e.start >= new Date()).slice(0, 1);
+  if (!found.length) return say(`No encuentro ${i.label ? `"${i.label}"` : 'ningún evento'}${i.when.date ? ' en esa fecha' : ' en los próximos doce meses'}.${i.type === 'recolor' ? ' Si quieres crearlo, di «añade» y el día.' : ''}`);
+  if (found.length === 1) return propose(i, found[0]);
+  const events = found.slice(0, 5);
+  choices = { events, pick: e => propose(i, e) };
+  $('list').replaceChildren(...events.map(e => card(e, () => { if (!busy) propose(i, e); })));
+  say(`He encontrado ${found.length} eventos${found.length > 5 ? ', te muestro los 5 primeros' : ''}. ¿Cuál? Tócalo o di primero, segundo…`);
+}
+
+function propose(i, e) {
+  const notes = (e.recurring ? ' Se repite; solo cambiaré este día.' : '') + (e.guests ? ' Tiene invitados y no se les avisará.' : '');
+  if (i.type === 'delete') {
+    return ask(`Voy a borrar "${e.title}", ${describe(e)}.${notes}`, e, async () => { await cal.remove(e.id); return 'Hecho. Evento borrado.'; });
+  }
+  if (i.type === 'rename') {
+    return ask(`Voy a cambiar el nombre de "${e.title}" a "${i.title}".${notes}`, { ...e, title: i.title },
+      async () => { await cal.patch(e.id, { title: i.title }); return 'Hecho. Nombre cambiado.'; });
+  }
+  if (i.type === 'recolor') {
+    const c = COLORS[i.color];
+    return ask(`Voy a poner "${e.title}", ${describe(e)}, ${c ? `en ${c.name}` : 'con el color normal del calendario'}.${notes}`, { ...e, color: i.color },
+      async () => { await cal.patch(e.id, { color: i.color }); return 'Hecho. Color cambiado.'; });
+  }
+  const t = reschedule(e, i);
+  if (!t) { reset(); return say(`"${e.title}" dura todo el día. Dime a qué día u hora lo muevo.`); }
+  return ask(`Voy a mover "${e.title}" a: ${describe(t)}.${notes}`, { ...e, ...t },
+    async () => { await cal.patch(e.id, t); return 'Hecho. Evento movido.'; });
+}
+
+async function read(i) {
+  let events = filterEvents(await cal.list(i.from, i.to), i.words);
+  if (i.next) events = events.filter(e => e.start >= i.from);
+  const total = events.length;
+  if (i.limit) events = events.slice(0, i.limit);
+  $('list').replaceChildren(...events.map(e => card(e)));
+  const oneDay = same(i.from, new Date(i.to - 1));
+  const when = oneDay ? dayName(i.from) : '';
+  if (!total) {
+    if (i.words.length) return say(`No encuentro nada con "${i.words.join(' ')}"${oneDay ? ' ' + when : ''}.`);
+    if (i.free) return say(`Sí, estás libre ${when}.`);
+    return say(oneDay ? `No tienes nada ${when}.` : 'No tienes nada en esas fechas.');
+  }
+  const spoken = events.slice(0, 8).map(e => (oneDay ? `${e.title}, ${hours(e)}` : `${e.title}, ${describe(e)}`)).join('. ');
+  const more = events.length > 8 ? `. Y ${events.length - 8} más en pantalla` : '';
+  const intro = i.next ? 'Lo próximo es: ' : i.free ? `No del todo: ${when} tienes ` : oneDay
+    ? `Tienes ${total} ${total === 1 ? 'evento' : 'eventos'} ${when}: ` : `Tienes ${total} ${total === 1 ? 'evento' : 'eventos'}: `;
+  say(intro + spoken + more + '.');
+}
+
+// ---------- Conexión y ajustes ----------
+function refresh() {
+  $('connect').hidden = demo || !cal || cal.connected;
+  $('status').textContent = demo ? 'Modo demostración: datos inventados' : !cal ? 'Sin configurar' : cal.connected ? 'Conectado a Google Calendar' : 'Sin conectar';
+}
+function openSettings() {
+  $('clientId').value = clientId;
+  $('idError').textContent = '';
+  if (!$('settings').open) $('settings').showModal();
+}
+
+// Arrastrar a Oaky lo gira; solo un clic limpio (o el teclado) empieza a escuchar.
+$('mic').onclick = ev => { if (!ev.detail || !oaky.arrastrado()) listen(); };
+$('form').onsubmit = ev => { ev.preventDefault(); $('text').blur(); if (rec) rec.cancel(); handle($('text').value); };
+$('yes').onclick = confirmPending;
+$('no').onclick = () => { if (rec) rec.cancel(); reset(); say('De acuerdo, no hago nada.'); };
+$('speak').checked = localStorage.getItem('speak') !== 'no';
+$('speak').onchange = () => { localStorage.setItem('speak', $('speak').checked ? 'si' : 'no'); speechSynthesis.cancel(); };
+fillVoices();
+speechSynthesis.onvoiceschanged = fillVoices;
+$('voice').onchange = () => {
+  localStorage.setItem('voice', $('voice').value);
+  if (!pending && !choices && !rec && !busy) say('Hola, soy Oaky. Así suena mi voz.');
+};
+$('connect').onclick = async () => {
+  try {
+    await cal.connect();
+    refresh();
+    const again = retry;
+    retry = null;
+    if (again) again(); else say('Conectado. ¿Qué necesitas?');
+  } catch (e) { say(e.message); }
+};
+$('gear').onclick = openSettings;
+$('close').onclick = () => $('settings').close();
+$('save').onclick = () => {
+  const v = $('clientId').value.trim();
+  if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(v)) {
+    $('idError').textContent = 'Debe terminar en .apps.googleusercontent.com';
+    return;
+  }
+  clientId = v;
+  localStorage.setItem('clientId', v);
+  $('settings').close();
+  if (demo) { location.href = './'; return; }
+  cal = new GoogleCalendar(v);
+  refresh();
+  $('answer').textContent = 'Guardado. Ahora pulsa Conectar.';
+};
+$('origin').textContent = location.origin;
+refresh();
+// Avisa en pantalla cuando caduca el permiso (dura una hora).
+setInterval(refresh, 30000);
