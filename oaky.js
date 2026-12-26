@@ -27,20 +27,23 @@ const ojo = (abre, lid) => ({
   u: mix(.17, .15, abre) * lid, d: mix(.17, -.15, abre) * lid,
 });
 
-function plano(v) {
+// Versión plana del sol: varias bolas seguidas, cada una más pequeña y anaranjada.
+const solPlano = () => Array.from({ length: 14 }, (_, i) => `<circle r="${(9 - i * .6).toFixed(1)}" fill="hsl(${46 - i * 1.6} 100% 58%)" opacity="${(1 - i / 14).toFixed(2)}"><animateMotion dur="1.5s" begin="${(i * .035 - 1.5).toFixed(3)}s" repeatCount="indefinite" path="M22 112a78 30 0 1 0 156 0a78 30 0 1 0 -156 0"/></circle>`).reverse().join('');
+
+function plano(v, sol) {
   const S = 62, e = ojo(v.abre, 1), f = n => n.toFixed(1);
   const eye = s => {
     const x = 100 + (s * EX + v.dx) * S, y = 112 - (EY + v.dy + e.b) * S, w = e.w * S, q = e.k * w, u = y - e.u * S * 1.33, d = y - e.d * S * 1.33;
     return `M${f(x - w)} ${f(y)}C${f(x - q)} ${f(u)} ${f(x + q)} ${f(u)} ${f(x + w)} ${f(y)}C${f(x + q)} ${f(d)} ${f(x - q)} ${f(d)} ${f(x - w)} ${f(y)}Z`;
   };
-  return `<svg viewBox="10 -4 180 184" aria-hidden="true"><g transform="rotate(${f(v.roll * 57)} 100 174)"><g transform="rotate(${f(-v.hoja * 57)} 100 52)"><path d="M100 54V34" stroke="${COL.tallo}" stroke-width="7" stroke-linecap="round"/><path d="M99 37C102 13 124 7 144 12 141 32 122 45 99 37Z" fill="${COL.hoja}"/></g><path d="M100 50C150 50 162 62 162 112S150 174 100 174 38 162 38 112 50 50 100 50Z" fill="${COL.cuerpo}"/><path d="${eye(-1)}${eye(1)}" fill="${COL.ojos}" stroke="${COL.ojos}" stroke-width="7.4" stroke-linejoin="round"/></g></svg>`;
+  return `<svg viewBox="10 -4 180 184" aria-hidden="true"><g transform="rotate(${f(v.roll * 57)} 100 174)"><g transform="rotate(${f(-v.hoja * 57)} 100 52)"><path d="M100 54Q99 42 105 35" fill="none" stroke="${COL.tallo}" stroke-width="6" stroke-linecap="round"/><path d="M104 36C100 12 124 3 150 9 143 30 124 44 104 36Z" fill="${COL.hoja}"/><path d="M104 36Q122 16 144 11M112 27L112 14M121 20L124 9M115 25L129 28M126 17L138 19" fill="none" stroke="#8fb9a4" stroke-width="1.6" stroke-linecap="round"/></g><path d="M100 50C150 50 162 62 162 112S150 174 100 174 38 162 38 112 50 50 100 50Z" fill="${COL.cuerpo}"/><path d="${eye(-1)}${eye(1)}" fill="${COL.ojos}" stroke="${COL.ojos}" stroke-width="7.4" stroke-linejoin="round"/></g>${sol ? solPlano() : ''}</svg>`;
 }
 
 export function crearOaky(boton) {
   try {
     if (T) return oaky3D(boton);
   } catch (e) { console.warn('Oaky se muestra en versión plana:', e); }
-  const estado = k => { boton.innerHTML = plano({ ...base, ...estados[k] }); };
+  const estado = k => { boton.innerHTML = plano({ ...base, ...estados[k] }, k === 'piensa'); };
   estado('reposo');
   return { estado, arrastrado: () => false };
 }
@@ -139,26 +142,112 @@ function oaky3D(boton) {
 
   // ---------- Hoja ----------
   const tallo = grp(cuerpo, 0, .97, 0);
-  mesh(tallo, new T.TubeGeometry(new T.QuadraticBezierCurve3(V(0, -.06, 0), V(-.01, .14, 0), V(.03, .27, 0)), 16, .05, 14), new T.MeshStandardMaterial({ color: COL.tallo, roughness: .6 }));
-  const hoja = grp(tallo, .02, .24, 0);
+  mesh(tallo, new T.TubeGeometry(new T.CubicBezierCurve3(V(0, -.06, 0), V(-.015, .08, 0), V(-.01, .19, 0), V(.075, .285, 0)), 24, .046, 16), new T.MeshStandardMaterial({ color: COL.tallo, roughness: .6 }));
+  const hoja = grp(tallo, .06, .27, 0);
   {
-    const nu = 36, nv = 28, p = [], ix = [];
+    // La hoja nace de la punta del tallo y sigue su misma dirección.
+    const nu = 64, nv = 48, p = [], uv = [], ix = [];
     for (let i = 0; i <= nu; i++) for (let j = 0; j < nv; j++) {
-      const t = i / nu, a = j / nv * PI * 2, w = .25 * sn(PI * t ** .82) ** .8, h = .055 * sn(PI * t) ** .6;
-      p.push(t * .84, Math.cos(a) * w + .13 * sn(PI * t * .9) - .02 * t, sn(a) * h - .05 * t * t);
+      const t = i / nu, a = j / nv * PI * 2, c = Math.cos(a), pie = .044 * (1 - t) ** 9;
+      const w = .285 * Math.max(0, sn(PI * t ** .8)) ** .95 + pie, h = .045 * Math.max(0, sn(PI * t)) ** .6 + pie;
+      // Un poco doblada por el nervio central.
+      p.push(t * .92, c * w + .13 * sn(PI * t * .9) - .02 * t, sn(a) * h - .05 * t * t + .05 * (1 - Math.abs(c)) * sn(PI * t));
+      uv.push(t, (c + 1) / 2);
     }
     for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
       const a = i * nv + j, b = i * nv + (j + 1) % nv, c = a + nv, d = b + nv;
       ix.push(a, b, c, b, d, c);
     }
     const g = new T.BufferGeometry();
-    // En el extremo final el redondeo puede dar NaN; ahí el grosor es cero.
     g.setAttribute('position', new T.Float32BufferAttribute(p.map(n => n || 0), 3));
+    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
     g.setIndex(ix);
     g.computeVertexNormals();
-    mesh(hoja, g, new T.MeshStandardMaterial({ color: COL.hoja, roughness: .55, side: T.DoubleSide }));
+    // Nervios: el mismo dibujo da el color y el relieve.
+    const dibujo = (fondo, nervio, borde) => {
+      const c = document.createElement('canvas'), W = c.width = 1024, H = c.height = 512, x = c.getContext('2d');
+      const q = x.createLinearGradient(0, 0, 0, H);
+      q.addColorStop(0, borde); q.addColorStop(.3, fondo); q.addColorStop(.7, fondo); q.addColorStop(1, borde);
+      x.fillStyle = q; x.fillRect(0, 0, W, H);
+      x.strokeStyle = x.fillStyle = nervio; x.lineCap = 'round';
+      for (let i = 0; i < 3; i++) for (const s of [-1, 1]) {
+        const u = (.17 + i * .2 + (s > 0 ? .04 : 0)) * W, largo = (.22 - i * .02) * W;
+        // Cada nervio se afina hacia el borde.
+        for (let k = 0; k < 40; k++) {
+          const e = n => [u + largo * (n * .75 + n * n * .25), H / 2 + s * H * .43 * n ** .85];
+          x.lineWidth = mix(20, 7, k / 40);
+          x.beginPath(); x.moveTo(...e(k / 40)); x.lineTo(...e((k + 1) / 40)); x.stroke();
+        }
+      }
+      x.beginPath(); x.moveTo(0, H / 2 - 26); x.lineTo(W * .97, H / 2 - 5); x.lineTo(W * .97, H / 2 + 5); x.lineTo(0, H / 2 + 26); x.fill();
+      const tx = new T.CanvasTexture(c); tx.anisotropy = 8;
+      return tx;
+    };
+    const tono = (a, b, k) => '#' + new T.Color(a).lerp(new T.Color(b), k).getHexString();
+    const color = dibujo(COL.hoja, tono(COL.hoja, '#d9f2dc', .5), tono(COL.hoja, '#0c2a22', .25));
+    color.colorSpace = T.SRGBColorSpace;
+    mesh(hoja, g, new T.MeshStandardMaterial({ map: color, bumpMap: dibujo('#555', '#fff', '#555'), bumpScale: 2, roughness: .55, side: T.DoubleSide }));
     hoja.rotation.z = .5;
+    hoja.scale.setScalar(1.14);
   }
+  // ---------- Sol que da vueltas mientras piensa ----------
+  const VUELTA = 1.5, ESTELA = 3.4, RADIO = 1.42, PASOS = 72;   // segundos por vuelta; largo de la estela en radianes
+  const sol = grp(S);
+  const bola = new T.Mesh(new T.SphereGeometry(.15, 32, 24), new T.MeshBasicMaterial({ color: '#ffc62e', transparent: true }));
+  const halo = (() => {
+    const c = document.createElement('canvas'), x = c.getContext('2d');
+    c.width = c.height = 128;
+    const g = x.createRadialGradient(64, 64, 8, 64, 64, 64);
+    g.addColorStop(0, 'rgba(255,214,80,.95)'); g.addColorStop(.4, 'rgba(255,170,40,.5)'); g.addColorStop(1, 'rgba(255,140,20,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+    const tx = new T.CanvasTexture(c);
+    tx.colorSpace = T.SRGBColorSpace;
+    return new T.Sprite(new T.SpriteMaterial({ map: tx, transparent: true, depthWrite: false }));
+  })();
+  halo.scale.setScalar(.86);
+  const luz = new T.PointLight(0xffa030, 0, 6);   // ilumina a Oaky al pasar
+  // La estela es una cinta que siempre mira a la cámara: opaca en el centro y difuminada en los bordes.
+  const cinta = new T.BufferGeometry(), cp = new Float32Array((PASOS + 1) * 9), cc = new Float32Array((PASOS + 1) * 12);
+  {
+    const ix = [];
+    for (let i = 0; i < PASOS; i++) for (const j of [0, 1]) { const a = i * 3 + j, b = a + 3; ix.push(a, b, a + 1, b, b + 1, a + 1); }
+    cinta.setAttribute('position', new T.BufferAttribute(cp, 3));
+    cinta.setAttribute('color', new T.BufferAttribute(cc, 4));
+    cinta.setIndex(ix);
+  }
+  const estela = new T.Mesh(cinta, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide }));
+  estela.frustumCulled = false;
+  // Se dibujan después de la cara para que pasen por delante de los ojos.
+  estela.renderOrder = 2; halo.renderOrder = 3; bola.renderOrder = 4;
+  sol.add(bola, halo, luz, estela);
+  sol.visible = false;
+  const orbita = a => V(Math.cos(a) * RADIO, 1.02 - sn(a) * .5, sn(a) * RADIO);
+  const amarillo = new T.Color('#ffc21f'), naranja = new T.Color('#ff6a0a'), tinte = new T.Color();
+  let brillo = 0, giro = 2.6, quieto = 9;
+  const amanecer = (dt, pensando) => {
+    // Aunque la respuesta llegue enseguida, da al menos una vuelta.
+    quieto = pensando ? Math.min(quieto + dt, 8) : quieto + dt;
+    brillo = mix(brillo, pensando || quieto < VUELTA ? 1 : 0, 1 - Math.exp(-dt * (pensando ? 9 : 5)));
+    sol.visible = brillo > .01;
+    luz.intensity = brillo * 2.6;
+    if (!sol.visible) return;
+    if (!calm.matches) giro += dt * PI * 2 / VUELTA;
+    const pos = orbita(giro);
+    for (const o of [bola, halo, luz]) o.position.copy(pos);
+    bola.scale.setScalar(mix(.4, 1, brillo));
+    bola.material.opacity = halo.material.opacity = brillo;
+    for (let i = 0; i <= PASOS; i++) {
+      const n = i / PASOS, a = giro - n * ESTELA * brillo, q = orbita(a);
+      const lado = orbita(a + .01).sub(q).cross(cam.position.clone().sub(q)).normalize().multiplyScalar(.25 * (1 - n) ** .6);
+      tinte.copy(amarillo).lerp(naranja, Math.min(1, n * 1.7));
+      for (const j of [0, 1, 2]) {
+        const k = i * 3 + j, d = j - 1;
+        cp.set([q.x + lado.x * d, q.y + lado.y * d, q.z + lado.z * d], k * 3);
+        cc.set([tinte.r, tinte.g, tinte.b, d ? 0 : brillo * (1 - n) ** .75], k * 4);
+      }
+    }
+    cinta.attributes.position.needsUpdate = cinta.attributes.color.needsUpdate = true;
+  };
 
   // ---------- Mirada y giro ----------
   const FRENTE = -.2;
@@ -201,6 +290,7 @@ function oaky3D(boton) {
     cara({ abre: p.abre, lid, dx: p.dx + gx * .07 * m, dy: p.dy + gy * .05 * m });
     som.scale.setScalar(ancho);
     som.rotation.z = root.rotation.y;
+    amanecer(dt, est === 'piensa');
   };
 
   boton.replaceChildren(cv);
@@ -209,8 +299,8 @@ function oaky3D(boton) {
     if (!w || !h) return;
     R.setSize(w, h, false);
     cam.aspect = w / h;
-    cam.position.set(0, 2.1, 8.2);
-    cam.lookAt(0, 1.38, 0);
+    cam.position.set(0, 2.1, 9);
+    cam.lookAt(0, 1.48, 0);
     cam.updateProjectionMatrix();
   };
   new ResizeObserver(talla).observe(boton);
@@ -220,7 +310,7 @@ function oaky3D(boton) {
   requestAnimationFrame(loop);
 
   return {
-    estado: k => { if (k !== est && estados[k]) { est = k; te = 0; } },
+    estado: k => { if (k !== est && estados[k]) { est = k; te = 0; if (k === 'piensa') quieto = 0; } },
     arrastrado: () => mov >= 12,   // margen para el temblor del dedo
   };
 }
