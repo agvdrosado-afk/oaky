@@ -9,7 +9,7 @@ export function fold(s) {
   }).join('');
 }
 
-const NUMS = {
+export const NUMS = {
   un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9,
   diez: 10, once: 11, doce: 12, trece: 13, catorce: 14, quince: 15, dieciseis: 16, diecisiete: 17,
   dieciocho: 18, diecinueve: 19, veinte: 20, veintiuno: 21, veintiun: 21, veintiuna: 21, veintidos: 22,
@@ -350,7 +350,7 @@ export const STOP = new Set(('a al algo algun alguna alguno agenda calendario co
   'ensename ensename para por que se ser sera si tengo tenia tuve hice tiene todo todos toda todas un una unos unas y yo hora consulta consultar ' +
   'ver mira libre ocupado ocupada estoy disponible como hacer cosas pendiente nada proximo proxima siguiente google cosa nombre titulo empieza cae').split(' '));
 export const GENERIC = new Set(['cita', 'reunion', 'llamada']);
-const keywords = s => (fold(s).match(/[a-z0-9]+/g) || []).filter(w => !STOP.has(w));
+export const keywords = s => (fold(s).match(/[a-z0-9]+/g) || []).filter(w => !STOP.has(w));
 
 export function filterEvents(events, words) {
   if (!words.length) return events;

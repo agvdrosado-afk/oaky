@@ -51,11 +51,11 @@
 <dialog id="settings">
   <h2>Ajustes</h2>
   <details id="setCalendar" name="ajustes">
-  <summary>Google Calendar</summary>
+  <summary>Google Calendar y tareas</summary>
   <p>Solo se hace una vez y es gratis. No hace falta tarjeta.</p>
   <ol>
     <li>Crea un proyecto en <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud</a>.</li>
-    <li>Activa la <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">API de Google Calendar</a>.</li>
+    <li>Activa la <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">API de Google Calendar</a> y, para las tareas, la <a href="https://console.cloud.google.com/apis/library/tasks.googleapis.com" target="_blank" rel="noopener">API de Google Tasks</a>.</li>
     <li>En <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a>, pulsa «Comenzar» y elige público <b>Externo</b>. Después, en «Público», añade tu correo como usuario de prueba.</li>
     <li>En <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Clientes</a>, crea uno de tipo <b>Aplicación web</b> y pon como «Origen autorizado de JavaScript»: <code id="origin"></code></li>
     <li>Copia aquí el <b>ID de cliente</b> (no el secreto):</li>

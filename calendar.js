@@ -2,6 +2,7 @@
 import { addDays, atMinutes, midnight } from './parser.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+const TASKS = 'https://www.googleapis.com/auth/tasks';
 const API = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -49,13 +50,15 @@ export class GoogleCalendar {
       }
       google.accounts.oauth2.initTokenClient({
         client_id: this.clientId,
-        scope: SCOPE,
+        scope: `${SCOPE} ${TASKS}`,
         callback: r => {
           if (r.error) return reject(new Error('Google no ha dado permiso: ' + (r.error_description || r.error)));
           if (!google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) {
             return reject(new Error('Falta marcar la casilla de permiso del calendario en la ventana de Google.'));
           }
-          this.token = { value: r.access_token, clientId: this.clientId, expires: Date.now() + (r.expires_in - 60) * 1000 };
+          this.needTasks = false;
+          // Sin la casilla de tareas, el calendario funciona igual.
+          this.token = { tasks: google.accounts.oauth2.hasGrantedAllScopes(r, TASKS), value: r.access_token, clientId: this.clientId, expires: Date.now() + (r.expires_in - 60) * 1000 };
           localStorage.setItem('token', JSON.stringify(this.token));
           resolve();
         },
@@ -66,9 +69,11 @@ export class GoogleCalendar {
     });
   }
 
-  async call(method, path, params, body) {
+  call(method, path, params, body) { return this.request(API + path, method, params, body); }
+
+  async request(url, method, params, body) {
     if (!this.connected) throw new AuthNeeded();
-    const res = await fetch(`${API}${path}?${new URLSearchParams(params)}`, {
+    const res = await fetch(`${url}?${new URLSearchParams(params)}`, {
       method,
       headers: { Authorization: 'Bearer ' + this.token.value, ...(body && { 'Content-Type': 'application/json' }) },
       body: body && JSON.stringify(body),
@@ -80,7 +85,7 @@ export class GoogleCalendar {
     }
     if (!res.ok) {
       const detail = await res.json().catch(() => null);
-      throw new Error('Google Calendar ha respondido con un error: ' + (detail?.error?.message || res.status));
+      throw Object.assign(new Error('Google ha respondido con un error: ' + (detail?.error?.message || res.status)), { reason: detail?.error?.errors?.[0]?.reason });
     }
     return res.status === 204 ? null : res.json();
   }

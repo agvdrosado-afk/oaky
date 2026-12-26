@@ -1,5 +1,7 @@
 import { COLORS, joinSpeech, interpret, filterEvents, matchesTime, reschedule, fold, addDays, midnight } from './parser.js';
 import { GoogleCalendar, DemoCalendar, AuthNeeded } from './calendar.js';
+import { GoogleTasks, DemoTasks } from './tareas.js';
+import { interpretTask, ordinal, taskWords, DONE } from './parser-tareas.js';
 import { interpretMail } from './parser-correo.js';
 import { OutlookMail, DemoMail, mailReturnUrl, spokenBody } from './correo.js';
 import { crearOaky } from './oaky.js';
@@ -8,10 +10,11 @@ const $ = id => document.getElementById(id);
 const demo = new URLSearchParams(location.search).has('demo');
 let clientId = localStorage.getItem('clientId') || '';
 let cal = demo ? new DemoCalendar() : clientId ? new GoogleCalendar(clientId) : null;
+let tasks = demo ? new DemoTasks() : cal ? new GoogleTasks(cal) : null;
 let mailId = localStorage.getItem('mailId') || '';
 let mail = demo ? new DemoMail() : mailId ? new OutlookMail(mailId) : null;
 let pending = null;      // { run } a la espera de un sí o un no
-let choices = null;      // { events, pick } a la espera de elegir un evento, o { mails, at, del } con los correos en pantalla
+let choices = null;      // { events, pick } a la espera de elegir un evento, { mails, at, del } con los correos en pantalla o { tasks, act } con las tareas (act: lo que se hará con la elegida)
 let retry = null;        // orden que se repite tras conectar
 let busy = false;
 let voice = null;        // frase que se está diciendo en voz alta
@@ -19,7 +22,7 @@ let doneUntil = 0;       // hasta cuándo celebra Oaky un cambio hecho
 
 const oaky = crearOaky($('mic'));
 function mood() {
-  oaky.estado(rec ? 'escucha' : busy ? 'piensa' : Date.now() < doneUntil ? 'hecho' : voice ? 'habla' : pending || choices?.events || choices?.del ? 'pregunta' : 'reposo');
+  oaky.estado(rec ? 'escucha' : busy ? 'piensa' : Date.now() < doneUntil ? 'hecho' : voice ? 'habla' : pending || choices?.events || choices?.del || choices?.act ? 'pregunta' : 'reposo');
 }
 
 // ---------- Textos ----------
@@ -220,7 +223,7 @@ async function handle(phrase) {
   if (!f) return;
   $('text').value = phrase;
   if (pending && YES.test(f)) return confirmPending();
-  if ((pending || choices?.events || choices?.del) && NO.test(f)) { reset(); return say('De acuerdo, no hago nada.'); }
+  if ((pending || choices?.events || choices?.del || choices?.act) && NO.test(f)) { reset(); return say('De acuerdo, no hago nada.'); }
   if (choices?.mails) {
     const gone = pickDelete(f);
     if (gone) return gone.length ? proposeTrash(gone) : say('¿Cuál borro? Di «borra el primero», por ejemplo.');
@@ -231,6 +234,18 @@ async function handle(phrase) {
   if (choices?.events && f.split(' ').length <= 3) {
     const i = ORDER.findIndex(r => r.test(f));
     if (i >= 0 && choices.events[i]) return choices.pick(choices.events[i]);
+  }
+  if (choices?.tasks) {
+    const t = pickTask(f);
+    if (t) return proposeTask(t.task, choices.tasks, t.act);
+  }
+  const k = interpretTask(phrase);
+  if (k) {
+    const shown = choices?.tasks;
+    reset();
+    if (k.type === 'error') return say(k.message);
+    if (!cal) { openSettings(); return say('Primero hay que configurar el acceso a Google.'); }
+    return guarded(() => runTask(k, shown), () => handle(phrase));
   }
   const m = interpretMail(phrase);
   if (m?.here) return say('Primero busca o abre el correo, y después di «bórralo».');
@@ -256,10 +271,10 @@ async function guarded(work, again, mailPhrase) {
       say('Necesito conectar con tu correo. Pulsa el botón Conectar correo.');
     } else if (e instanceof AuthNeeded) {
       retry = again;
-      say('Necesito conectar con Google. Pulsa el botón Conectar.');
+      say('Necesito conectar con Google. Pulsa el botón Conectar' + (e.tasks ? ' y acepta también el permiso de las tareas.' : '.'));
     } else {
       console.error(e);
-      say(e instanceof TypeError ? `No he podido contactar con ${isMail ? 'el correo' : 'Google Calendar'}. Revisa la conexión a internet.` : e.message);
+      say(e instanceof TypeError ? `No he podido contactar con ${isMail ? 'el correo' : 'Google'}. Revisa la conexión a internet.` : e.message);
     }
   } finally {
     busy = false;
@@ -340,6 +355,90 @@ async function read(i) {
   const intro = i.next ? 'Lo próximo es: ' : i.free ? `No del todo: ${when} tienes ` : oneDay
     ? `Tienes ${total} ${total === 1 ? 'evento' : 'eventos'} ${when}: ` : `Tienes ${total} ${total === 1 ? 'evento' : 'eventos'}: `;
   say(intro + spoken + more + '.');
+}
+
+// ---------- Tareas ----------
+function taskCard(t, onPick) {
+  const el = document.createElement(onPick ? 'button' : 'div');
+  el.className = 'event';
+  const name = document.createElement('strong');
+  name.textContent = t.title;
+  el.append(name);
+  if (t.due) { const d = document.createElement('span'); d.textContent = 'Para ' + dayName(t.due); el.append(d); }
+  if (onPick) el.onclick = () => { if (!busy) onPick(t); };
+  return el;
+}
+// Tarjeta de una lista leída, con sus dos botones.
+function taskItem(t, list) {
+  const el = taskCard(t);
+  const row = document.createElement('div');
+  row.className = 'row actions';
+  for (const [text, act] of [['Hecha', 'done'], ['Borrar', 'delete']]) {
+    const b = document.createElement('button');
+    b.className = 'plain';
+    b.textContent = text;
+    b.setAttribute('aria-label', `${text}: ${t.title}`);
+    b.onclick = () => { if (!busy) proposeTask(t, list, act); };
+    row.append(b);
+  }
+  el.append(row);
+  return el;
+}
+const taskText = t => t.title + (t.due ? ', para ' + dayName(t.due) : '');
+// Con act se espera a que se elija una; sin él, es solo la lista.
+function showTasks(list, act) {
+  choices = { tasks: list, act };
+  $('list').replaceChildren(...list.map(t => (act ? taskCard(t, x => proposeTask(x, list, act)) : taskItem(t, list))));
+}
+const nth = (list, n) => (n === -1 ? list[list.length - 1] : list[n - 1]);
+// "borra la segunda", "marca comprar pan como hecha" o, si se ha preguntado cuál, "la segunda"; referido a las tareas que hay en pantalla.
+function pickTask(f) {
+  const m = /^(?:(borra|elimina|quita)|(marca|completa|termina|tacha))(?:r|me)? (.+)$/.exec(f.replace(DONE, ''));
+  const act = m ? (m[1] ? 'delete' : 'done') : choices.act;
+  const rest = (m ? m[3] : f).replace(/^(?:(?:la|el|lo de|numero) )+/, '');
+  if (!act || /\btareas?\b|\b(?:correo|evento|cita|reunion)s?\b/.test(rest)) return null;
+  const n = ordinal(rest);
+  // Un color al final es una orden del calendario: `marca el dentista en rojo`.
+  const found = n ? [nth(choices.tasks, n)] : m && (m[1] || DONE.test(f)) ? filterEvents(choices.tasks, taskWords(rest)) : [];
+  return found.length === 1 && found[0] ? { task: found[0], act } : null;
+}
+async function runTask(q, shown) {
+  if (q.type === 'task-create') {
+    return ask(`Voy a añadir la tarea "${q.title}"${q.due ? ', para ' + dayName(q.due) : ''}.`, [taskCard(q)], async () => { await tasks.insert(q); return 'Hecho. Tarea añadida.'; });
+  }
+  const all = await tasks.list();
+  if (!all.length) return say('No tienes tareas pendientes.');
+  if (q.type === 'task-read') {
+    const list = filterEvents(all, q.words).filter(t => !q.range || (t.due && t.due >= q.range.from && t.due < q.range.to));
+    if (!list.length) return say(q.words.length ? `No encuentro ninguna tarea con "${q.words.join(' ')}".` : `No tienes tareas con esa fecha. En total tienes ${all.length} ${all.length === 1 ? 'pendiente' : 'pendientes'}.`);
+    showTasks(list);
+    const n = `Tienes ${list.length} ${list.length === 1 ? 'tarea' : 'tareas'}`;
+    if (q.count) return say(n + '.');
+    return say(`${n}: ${list.slice(0, 10).map(taskText).join('. ')}${list.length > 10 ? `. Y ${list.length - 10} más en pantalla` : ''}.`);
+  }
+  const act = q.type === 'task-done' ? 'done' : 'delete';
+  const which = act === 'done' ? '¿Cuál marco como hecha?' : '¿Cuál borro?';
+  if (q.index) {
+    const list = shown || all;
+    const t = nth(list, q.index);
+    if (t) return proposeTask(t, list, act);
+    showTasks(list, act);
+    return say(`Solo hay ${list.length} ${list.length === 1 ? 'tarea' : 'tareas'}. ${which}`);
+  }
+  const found = q.words.length ? filterEvents(all, q.words) : all;
+  if (!found.length) return say(`No encuentro ninguna tarea con "${q.label}".`);
+  if (found.length === 1) return proposeTask(found[0], all, act);
+  showTasks(found, act);
+  say(`${q.words.length ? `Hay ${found.length} tareas parecidas` : `Tienes ${found.length} tareas`}. ${which} Tócala o di «la segunda», por ejemplo.`);
+}
+function proposeTask(t, list, act) {
+  const rest = list.filter(x => x !== t);
+  const after = () => { if (rest.length && !t.children) showTasks(rest); };
+  if (act === 'done') {
+    return ask(`Voy a marcar como hecha la tarea "${t.title}".`, [taskCard(t)], async () => { await tasks.complete(t.id); return 'Hecho. Tarea completada.'; }, { after });
+  }
+  ask(`Voy a borrar la tarea "${t.title}". No se podrá recuperar.${t.children ? ' Puede que también se borren sus subtareas.' : ''}`, [taskCard(t)],
+    async () => { await tasks.remove(t.id); return 'Hecho. Tarea borrada.'; }, { after });
 }
 
 // ---------- Correo ----------
@@ -460,7 +559,7 @@ async function returnFromMail() {
 }
 // ---------- Conexión y ajustes ----------
 function refresh() {
-  $('connect').hidden = demo || !cal || cal.connected;
+  $('connect').hidden = demo || !cal || (cal.connected && !cal.needTasks);
   $('connectMail').hidden = demo || !mail || mail.connected;
   const state = x => (x.connected ? 'conectado' : 'sin conectar');
   $('status').textContent = demo ? 'Modo demostración: datos inventados' : !cal && !mail ? 'Sin configurar'
@@ -514,6 +613,7 @@ $('save').onclick = () => {
   $('settings').close();
   if (demo) { location.href = './'; return; }
   cal = new GoogleCalendar(v);
+  tasks = new GoogleTasks(cal);
   refresh();
   $('answer').textContent = 'Guardado. Ahora pulsa Conectar.';
 };
