@@ -231,7 +231,7 @@ function oaky3D(boton) {
     sol.visible = brillo > .01;
     luz.intensity = brillo * 2.6;
     if (!sol.visible) return;
-    if (!calm.matches) giro += dt * PI * 2 / VUELTA;
+    giro += dt * PI * 2 / VUELTA;
     const pos = orbita(giro);
     for (const o of [bola, halo, luz]) o.position.copy(pos);
     bola.scale.setScalar(mix(.4, 1, brillo));

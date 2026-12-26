@@ -138,11 +138,12 @@ navigator.permissions?.query({ name: 'microphone' }).then(p => {
   p.onchange = () => { micAllowed = p.state === 'granted'; };
 }).catch(() => {});
 let guard = null;
+let lastTalk = null;     // última frase enviada a la voz, haya empezado o no
 let guardClosed = Promise.resolve();
 function showHint() {
   if (rec) return;
   $('hint').classList.remove('on');
-  $('hint').textContent = guard ? 'Di «silencio» y me callo' : 'Pulsa y habla';
+  $('hint').textContent = guard ? 'Di «silencio» o toca la pantalla' : 'Pulsa y habla';
 }
 function startGuard(spoken) {
   // Sin permiso no se pregunta aquí; y si el propio texto dice "silencio", Oaky se callaría a sí mismo.
@@ -184,10 +185,11 @@ function stopGuard() {
 }
 // Deja de hablar al momento, sin decir ni cambiar nada más.
 function quiet() {
-  if (voice) voice.off = true;
+  if (lastTalk) lastTalk.off = true;
   voice = null;
   stopGuard();
-  speechSynthesis.cancel();
+  // En Android, cancelar sin nada que cancelar puede hacer que se pierda la frase siguiente.
+  if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
   mood();
 }
 // Voces de mejor a peor: naturales de España, otras de España, naturales de otros países.
@@ -228,22 +230,36 @@ function say(message, then, spoken = message) {
   // Las respuestas largas se dicen por trozos: algunos navegadores se callan a mitad de un texto largo.
   const parts = spoken.length > 250 ? spoken.match(/.{1,200}[.!?…](?=\s|$)|.{1,200}(?:\s|$)|\S+/gs) : [spoken];
   const talk = { parts: [] };   // guarda los trozos para que el navegador no los descarte antes de decirlos
-  const finish = () => { if (voice === talk) { voice = null; stopGuard(); mood(); } };
+  lastTalk = talk;
+  const begin = () => {
+    if (talk.off || talk.done || voice === talk) return;
+    voice = talk;
+    startGuard(spoken);
+    mood();
+  };
+  const finish = ok => {
+    if (talk.off || talk.done) return;
+    talk.done = true;
+    if (voice === talk) { voice = null; stopGuard(); mood(); }
+    if (ok && then) then();
+  };
   parts.forEach((part, n) => {
     const u = new SpeechSynthesisUtterance(part);
     u.lang = 'es-ES';
     if (chosen) { u.voice = chosen; u.lang = langOf(chosen); }
     u.rate = 0.95;
-    u.onstart = () => {
-      if (talk.off) return;
-      if (voice !== talk) { voice = talk; startGuard(spoken); }
-      mood();
-    };
-    u.onerror = finish;
-    if (n === parts.length - 1) u.onend = () => { finish(); if (then && !talk.off) then(); };
+    u.onstart = begin;
+    u.onerror = () => finish(false);
+    if (n === parts.length - 1) u.onend = () => finish(true);
     talk.parts.push(u);
     speechSynthesis.speak(u);
   });
+  // Algunos móviles no avisan de cuándo empieza o termina la voz: se comprueba también aquí.
+  let idle = 0;
+  const watch = setInterval(() => {
+    if (talk.off || talk.done) return clearInterval(watch);
+    if (speechSynthesis.speaking || speechSynthesis.pending) { idle = 0; begin(); } else if (++idle >= 4) finish(voice === talk);
+  }, 250);
 }
 
 // ---------- Pantalla ----------
@@ -651,8 +667,9 @@ $('yes').onclick = confirmPending;
 $('no').onclick = () => { if (rec) rec.cancel(); reset(); say('De acuerdo, no hago nada.'); };
 $('speak').checked = localStorage.getItem('speak') !== 'no';
 $('speak').onchange = () => { localStorage.setItem('speak', $('speak').checked ? 'si' : 'no'); quiet(); };
-// En el móvil viene apagado: allí abrir el micrófono puede cortar la voz de Oaky.
-$('hush').checked = (localStorage.getItem('hush') || (/Android|iPhone|iPad/i.test(navigator.userAgent) ? 'no' : 'si')) === 'si';
+$('hush').checked = localStorage.getItem('hush') !== 'no';
+// Un toque en cualquier zona libre de la pantalla también lo calla.
+document.addEventListener('click', ev => { if (voice && !ev.target.closest('button, input, select, label, a, dialog')) quiet(); });
 $('hush').onchange = () => { localStorage.setItem('hush', $('hush').checked ? 'si' : 'no'); if (!$('hush').checked) stopGuard(); };
 fillVoices();
 speechSynthesis.onvoiceschanged = fillVoices;
