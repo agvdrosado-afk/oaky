@@ -17,6 +17,7 @@
 <header>
   <span id="status"></span>
   <button id="connect" hidden>Conectar</button>
+  <button id="connectMail" hidden>Conectar correo</button>
   <button id="gear" class="plain">Ajustes</button>
 </header>
 <main>
@@ -37,7 +38,9 @@
 </main>
 
 <dialog id="settings">
-  <h2>Conectar con Google Calendar</h2>
+  <h2>Ajustes</h2>
+  <details id="setCalendar" name="ajustes">
+  <summary>Google Calendar</summary>
   <p>Solo se hace una vez y es gratis. No hace falta tarjeta.</p>
   <ol>
     <li>Crea un proyecto en <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud</a>.</li>
@@ -47,9 +50,24 @@
     <li>Copia aquí el <b>ID de cliente</b> (no el secreto):</li>
   </ol>
   <input id="clientId" autocomplete="off" aria-label="ID de cliente" placeholder="….apps.googleusercontent.com">
-  <p id="idError" role="alert"></p>
+  <p id="idError" class="error" role="alert"></p>
+  <button id="save">Guardar</button>
+  </details>
+  <details id="setMail" name="ajustes">
+  <summary>Correo de Hotmail</summary>
+  <p>Oaky solo pide permiso para <b>leer</b>: no puede enviar, borrar ni cambiar nada.</p>
+  <ol>
+    <li>Entra con tu Hotmail en <a href="https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank" rel="noopener">Registros de aplicaciones</a> de Microsoft. Si no te deja, antes tienes que crear una <a href="https://azure.microsoft.com/es-es/free/" target="_blank" rel="noopener">cuenta de Azure</a>.</li>
+    <li>Pulsa «Nuevo registro», ponle de nombre Oaky y elige <b>solo cuentas personales</b> de Microsoft.</li>
+    <li>En «URI de redirección», elige <b>Aplicación de página única (SPA)</b> y pon: <code id="mailUrl"></code></li>
+    <li>Copia aquí el <b>Id. de aplicación (cliente)</b>:</li>
+  </ol>
+  <input id="mailId" autocomplete="off" aria-label="Id. de aplicación de Microsoft" placeholder="12345678-abcd-…">
+  <p id="mailError" class="error" role="alert"></p>
+  <button id="mailSave">Guardar</button>
+  <button id="mailOff" class="plain">Desconectar el correo</button>
+  </details>
   <div class="row">
-    <button id="save">Guardar</button>
     <button id="close" class="plain">Cerrar</button>
     <a href="./?demo">Probar sin conectar</a>
   </div>

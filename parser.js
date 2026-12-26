@@ -20,11 +20,11 @@ const NUMS = {
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const DAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
 const NW = Object.keys(NUMS).sort((a, b) => b.length - a.length).join('|');
-const N = `(?:\\d{1,3}(?!\\d)|(?:${NW})\\b)`;
+export const N = `(?:\\d{1,3}(?!\\d)|(?:${NW})\\b)`;
 const M = `(?:${MONTHS.join('|')}|setiembre)`;
 const D = `(?:${DAYS.join('|')})`;
 const E = '(?:(?:para |de |en |a )?(?:el |este |la )?|del |al )';
-const num = s => (/^\d+$/.test(s) ? Number(s) : NUMS[s]);
+export const num = s => (/^\d+$/.test(s) ? Number(s) : NUMS[s]);
 const month = s => (s === 'setiembre' ? 8 : MONTHS.indexOf(s));
 
 export const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
@@ -43,9 +43,9 @@ export function joinSpeech(parts) {
   return out;
 }
 
-class UserError extends Error {}
+export class UserError extends Error {}
 
-class Text {
+export class Text {
   constructor(s) { this.s = s.replace(/\s+/g, ' ').trim(); }
   get f() { return fold(this.s); }
   // Busca un patrón, lo elimina del texto y devuelve la coincidencia.
@@ -130,10 +130,10 @@ function nextWeekday(name, now, allowToday) {
   return addDays(now, diff || (allowToday ? 0 : 7));
 }
 
-const monday = d => addDays(d, -((d.getDay() + 6) % 7));
+export const monday = d => addDays(d, -((d.getDay() + 6) % 7));
 
 // Devuelve { from, to, vague } con "to" exclusivo, o null.
-function takeDate(t, now, past) {
+export function takeDate(t, now, past) {
   const one = d => ({ from: d, to: addDays(d, 1) });
   let m;
   m = t.take(new RegExp(`\\b(?:del|desde el) (?:dia )?(${N})(?: de (${M}))? (?:al|hasta el) (?:dia )?(${N})(?: de (${M}))?(?: del? (\\d{4}))?`));
@@ -209,7 +209,7 @@ function takeDate(t, now, past) {
 }
 
 // Extrae todo lo temporal de t; lo que queda en t es el título.
-function takeWhen(t, now, past = false) {
+export function takeWhen(t, now, past = false) {
   const w = { date: null, start: null, end: null, dur: null, period: null, exact: false };
   let m = t.take(RE_IN);
   if (m) {
@@ -345,7 +345,7 @@ function cleanTitle(s) {
   return t.s ? t.s[0].toUpperCase() + t.s.slice(1) : '';
 }
 
-const STOP = new Set(('a al algo algun alguna alguno agenda calendario con cual cuales cuando cuanto de del dia dime el en es esa ese esta ' +
+export const STOP = new Set(('a al algo algun alguna alguno agenda calendario con cual cuales cuando cuanto de del dia dime el en es esa ese esta ' +
   'este evento eventos citas reuniones planes plan compromisos compromiso hay la las lee leeme lo los me mi mis mostrar muestra muestrame ' +
   'ensename ensename para por que se ser sera si tengo tenia tuve hice tiene todo todos toda todas un una unos unas y yo hora consulta consultar ' +
   'ver mira libre ocupado ocupada estoy disponible como hacer cosas pendiente nada proximo proxima siguiente google cosa nombre titulo empieza cae').split(' '));
@@ -370,10 +370,10 @@ function target(s, now) {
 
 // ---------- Intenciones ----------
 const POLITE = /^(?:(?:oye|hola|por favor|porfa|quiero que|quiero|quisiera|necesito que|necesito|puedes|podrias|me|vale|venga)\s+)+/;
-const V_CREATE = /^(?:(?:crea|anade|pon|apunta|agenda|programa|agrega|anota|reserva|mete|recuerda)(?:r|me|rme)?|anadir(?:me)?|recordar(?:me)?|crees|anadas|pongas|poner|ponerme|apuntes|agendes|programes|agregues|anotes|reserves|metas|meter|recuerdes)\b/;
-const V_DELETE = /^(?:(?:borra|elimina|cancela|quita|anula|suprime)(?:r|me|rme)?|suprimir|borres|elimines|canceles|quites|anules)\b/;
-const V_UPDATE = /^(?:(?:mueve|cambia|pasa|aplaza|retrasa|adelanta|reprograma|modifica)(?:r|me|rme)?|mover|muevas|cambies|pases|aplaces|retrases|adelantes|reprogrames|modifiques)\b/;
-const V_READ = /^(?:que|cuando|cual|cuales|dime|lee|leer|leeme|muestra|muestrame|mostrar|ensename|hay|tengo|estoy|a que hora|como|consulta|consultar|mira|ver|mis?|proxim[oa]|siguiente|tuve|cuantos|cuantas)\b/;
+export const V_CREATE = /^(?:(?:crea|anade|pon|apunta|agenda|programa|agrega|anota|reserva|mete|recuerda)(?:r|me|rme)?|anadir(?:me)?|recordar(?:me)?|crees|anadas|pongas|poner|ponerme|apuntes|agendes|programes|agregues|anotes|reserves|metas|meter|recuerdes)\b/;
+export const V_DELETE = /^(?:(?:borra|elimina|cancela|quita|anula|suprime)(?:r|me|rme)?|suprimir|borres|elimines|canceles|quites|anules)\b/;
+export const V_UPDATE = /^(?:(?:mueve|cambia|pasa|aplaza|retrasa|adelanta|reprograma|modifica)(?:r|me|rme)?|mover|muevas|cambies|pases|aplaces|retrases|adelantes|reprogrames|modifiques)\b/;
+export const V_READ = /^(?:que|cuando|cual|cuales|dime|lee|leer|leeme|muestra|muestrame|mostrar|ensename|hay|tengo|estoy|a que hora|como|consulta|consultar|mira|ver|mis?|proxim[oa]|siguiente|tuve|cuantos|cuantas)\b/;
 
 const HELP = 'Prueba con: "qué tengo mañana", "añade dentista el viernes a las 5" o "mueve dentista al lunes a las 10".';
 const err = message => ({ type: 'error', message });
@@ -385,11 +385,17 @@ export function interpret(phrase, now = new Date()) {
   }
 }
 
-function run(phrase, now) {
+// Quita signos y fórmulas de cortesía.
+export function normalize(phrase) {
   // Al hacer pausas, el reconocimiento puede meter puntos en medio; se quitan salvo en "p. m.".
   const t = new Text(phrase.normalize('NFC').replace(/(?<!(?<!\p{L})[ap]|(?<!\p{L})[ap]\.? ?m)\.(?=\s|$)/giu, ' ').replace(/[¿?¡!,;"«»]/g, ' ').replace(/\.\s*$/, ''));
   t.take(/ por favor$/);
   t.take(POLITE);
+  return t;
+}
+
+function run(phrase, now) {
+  const t = normalize(phrase);
   if (!t.s) return err('No he oído nada. ' + HELP);
 
   const paint = recolor(t.s, now);

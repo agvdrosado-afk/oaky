@@ -1,13 +1,17 @@
 import { COLORS, joinSpeech, interpret, filterEvents, matchesTime, reschedule, fold, addDays, midnight } from './parser.js';
 import { GoogleCalendar, DemoCalendar, AuthNeeded } from './calendar.js';
+import { interpretMail } from './parser-correo.js';
+import { OutlookMail, DemoMail, mailReturnUrl, spokenBody } from './correo.js';
 import { crearOaky } from './oaky.js';
 
 const $ = id => document.getElementById(id);
 const demo = new URLSearchParams(location.search).has('demo');
 let clientId = localStorage.getItem('clientId') || '';
 let cal = demo ? new DemoCalendar() : clientId ? new GoogleCalendar(clientId) : null;
+let mailId = localStorage.getItem('mailId') || '';
+let mail = demo ? new DemoMail() : mailId ? new OutlookMail(mailId) : null;
 let pending = null;      // { run } a la espera de un sí o un no
-let choices = null;      // { events, pick } a la espera de elegir un evento
+let choices = null;      // { events, pick } a la espera de elegir un evento, o { mails, at } con los correos en pantalla
 let retry = null;        // orden que se repite tras conectar
 let busy = false;
 let voice = null;        // frase que se está diciendo en voz alta
@@ -15,7 +19,7 @@ let doneUntil = 0;       // hasta cuándo celebra Oaky un cambio hecho
 
 const oaky = crearOaky($('mic'));
 function mood() {
-  oaky.estado(rec ? 'escucha' : busy ? 'piensa' : Date.now() < doneUntil ? 'hecho' : voice ? 'habla' : pending || choices ? 'pregunta' : 'reposo');
+  oaky.estado(rec ? 'escucha' : busy ? 'piensa' : Date.now() < doneUntil ? 'hecho' : voice ? 'habla' : pending || choices?.events ? 'pregunta' : 'reposo');
 }
 
 // ---------- Textos ----------
@@ -147,22 +151,28 @@ function fillVoices() {
   $('voice').disabled = !current;
 }
 
-function say(message, then) {
+function say(message, then, spoken = message) {
   if (rec) rec.cancel();   // para que Oaky no se oiga a sí mismo
   $('answer').textContent = message;
   mood();
   if (!$('speak').checked || !window.speechSynthesis) return;
   speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(message);
-  u.lang = 'es-ES';
   const chosen = currentVoice();
-  if (chosen) { u.voice = chosen; u.lang = langOf(chosen); }
-  u.rate = 0.95;
-  const finish = () => { if (voice === u) { voice = null; mood(); } };
-  u.onstart = () => { voice = u; mood(); };
-  u.onerror = finish;
-  u.onend = () => { finish(); if (then) then(); };
-  speechSynthesis.speak(u);
+  // Las respuestas largas se dicen por trozos: algunos navegadores se callan a mitad de un texto largo.
+  const parts = spoken.length > 250 ? spoken.match(/.{1,200}[.!?…](?=\s|$)|.{1,200}(?:\s|$)|\S+/gs) : [spoken];
+  const talk = { parts: [] };   // guarda los trozos para que el navegador no los descarte antes de decirlos
+  const finish = () => { if (voice === talk) { voice = null; mood(); } };
+  parts.forEach((part, n) => {
+    const u = new SpeechSynthesisUtterance(part);
+    u.lang = 'es-ES';
+    if (chosen) { u.voice = chosen; u.lang = langOf(chosen); }
+    u.rate = 0.95;
+    u.onstart = () => { voice = talk; mood(); };
+    u.onerror = finish;
+    if (n === parts.length - 1) u.onend = () => { finish(); if (then) then(); };
+    talk.parts.push(u);
+    speechSynthesis.speak(u);
+  });
 }
 
 // ---------- Pantalla ----------
@@ -209,27 +219,43 @@ async function handle(phrase) {
   if (!f) return;
   $('text').value = phrase;
   if (pending && YES.test(f)) return confirmPending();
-  if ((pending || choices) && NO.test(f)) { reset(); return say('De acuerdo, no hago nada.'); }
-  if (choices && f.split(' ').length <= 3) {
+  if ((pending || choices?.events) && NO.test(f)) { reset(); return say('De acuerdo, no hago nada.'); }
+  if (choices?.mails) {
+    const m = pickMail(f);
+    if (m) return openMail(m);
+    if (/\b(?:siguiente|anterior)(?: correo| mensaje)?$/.test(f) && !/\b(?:cita|evento|reunion)\b/.test(f)) return say('No hay más correos en esta lista.');
+  }
+  if (choices?.events && f.split(' ').length <= 3) {
     const i = ORDER.findIndex(r => r.test(f));
     if (i >= 0 && choices.events[i]) return choices.pick(choices.events[i]);
   }
+  const m = interpretMail(phrase);
   reset();
+  if (m) {
+    if (m.type === 'error') return say(m.message);
+    if (!mail) { openSettings('mail'); return say('Primero hay que configurar el acceso al correo de Hotmail.'); }
+    return guarded(() => readMail(m), null, phrase);
+  }
   if (!cal) { openSettings(); return say('Primero hay que configurar el acceso a Google Calendar.'); }
   await guarded(() => execute(interpret(phrase)), () => handle(phrase));
 }
 
-async function guarded(work, again) {
+// Con el correo se pasa la frase (o '') en lugar de la función para repetir: conectar recarga la página.
+async function guarded(work, again, mailPhrase) {
+  const isMail = mailPhrase !== undefined;
   busy = true;
   mood();
   document.body.classList.add('busy');
   try { await work(); } catch (e) {
-    if (e instanceof AuthNeeded) {
+    if (e instanceof AuthNeeded && isMail) {
+      sessionStorage.setItem('mailRetry', mailPhrase);
+      say('Necesito conectar con tu correo. Pulsa el botón Conectar correo.');
+    } else if (e instanceof AuthNeeded) {
       retry = again;
       say('Necesito conectar con Google. Pulsa el botón Conectar.');
     } else {
       console.error(e);
-      say(e instanceof TypeError ? 'No he podido contactar con Google Calendar. Revisa la conexión a internet.' : e.message);
+      say(e instanceof TypeError ? `No he podido contactar con ${isMail ? 'el correo' : 'Google Calendar'}. Revisa la conexión a internet.` : e.message);
     }
   } finally {
     busy = false;
@@ -311,12 +337,86 @@ async function read(i) {
   say(intro + spoken + more + '.');
 }
 
+// ---------- Correo (solo lectura) ----------
+function mailWhen(d) {
+  const now = new Date();
+  const day = same(d, now) ? 'hoy' : same(d, addDays(now, -1)) ? 'ayer' : 'el ' + dayFmt.format(d) + (d.getFullYear() !== now.getFullYear() ? ' de ' + d.getFullYear() : '');
+  return `${day} a las ${timeFmt.format(d)}`;
+}
+function mailCard(m, body) {
+  const el = document.createElement(body == null ? 'button' : 'div');
+  el.className = 'event' + (m.read ? '' : ' unread');
+  const add = (tag, text, cls) => { const x = document.createElement(tag); x.textContent = text; if (cls) x.className = cls; el.append(x); };
+  add('strong', m.subject);
+  add('span', `${m.from} · ${mailWhen(m.date)}${m.read ? '' : ' · sin leer'}`);
+  if (body == null) { add('span', m.preview, 'preview'); el.onclick = () => { if (!busy) openMail(m); }; } else add('p', body || '(Sin texto)', 'body');
+  return el;
+}
+// "lee el segundo", "el siguiente"… referido a los correos que hay en pantalla.
+function pickMail(f) {
+  const m = /^(?:(?:lee|leer|leeme|abre|abrir|abreme|quiero|y) )*(?:(?:el|la) )?(?:numero |correo |mensaje )*(\S+)(?: correo| mensaje)?$/.exec(f);
+  if (!m) return null;
+  if (m[1] === 'siguiente') return choices.mails[choices.at + 1];
+  if (m[1] === 'anterior') return choices.mails[choices.at - 1];
+  return choices.mails[ORDER.findIndex(r => r.test(m[1]))];
+}
+async function readMail(q) {
+  const { mails, total, loose, partial } = await mail.find(q);
+  const name = [...q.from, ...q.about].join(' ');
+  if (!mails.length) {
+    const what = `ningún correo${q.unread ? ' sin leer' : ''}`;
+    return say(name ? `No encuentro ${what} con "${name}"${q.range ? ' en esas fechas' : ''}.` : q.unread ? `No tienes ${what}${q.range ? ' en esas fechas' : ''}.` : 'No hay correos en esas fechas.');
+  }
+  if (q.open) return showMail(mails[0], { mails, at: 0 });
+  choices = { mails, at: -1 };
+  $('list').replaceChildren(...mails.map(m => mailCard(m)));
+  const kind = q.unread ? ' sin leer' : '';
+  const found = partial ? `Hay más de ${total}` : total;
+  const intro = loose ? `No encuentro correos enviados por "${q.from.join(' ')}", pero sí ${total === 1 ? 'uno que lo menciona' : `${total} que lo mencionan`}. `
+    : q.limit < total ? (q.limit === 1 ? 'El último es: ' : `Estos son los ${mails.length} últimos. `)
+    : partial ? `${found} correos${kind}. ` : `${total === 1 ? 'Hay 1 correo' : `Hay ${total} correos`}${kind}. `;
+  if (q.count) return say(intro.replace(/^(?:Estos|El último).*/, `Hay ${total} correos${kind}. Te muestro los últimos.`));
+  const first = mails.slice(0, 5);
+  const list = first.map(m => `De ${m.from}: ${m.subject}, ${mailWhen(m.date)}`).join('. ');
+  say(`${intro}${list}.${mails.length > 5 ? ` Y ${mails.length - 5} más en pantalla.` : ''} ${mails.length === 1 ? 'Di «lee el primero» para escucharlo.' : 'Di «lee el segundo», por ejemplo, para escuchar uno.'}`);
+}
+function openMail(m) {
+  const list = choices;
+  return guarded(() => showMail(m, list), null, '');
+}
+async function showMail(m, list) {
+  const body = await mail.body(m.id);
+  reset();
+  // Se recuerda la lista para poder pedir "el siguiente".
+  choices = { mails: list.mails, at: list.mails.indexOf(m) };
+  $('list').replaceChildren(mailCard(m, body));
+  const { text, cut } = spokenBody(body);
+  const head = `Correo de ${m.from}, ${mailWhen(m.date)}.`;
+  say(head, null, `${head} Asunto: ${m.subject}. ${text || 'No tiene texto.'}${cut ? ' El resto lo tienes en pantalla.' : ''}`);
+}
+async function returnFromMail() {
+  try {
+    if (!await mail.finish()) return;
+    refresh();
+    const phrase = sessionStorage.getItem('mailRetry');
+    sessionStorage.removeItem('mailRetry');
+    if (phrase) handle(phrase); else say('Correo conectado. Prueba con «tengo correos nuevos».');
+  } catch (e) { say(e instanceof TypeError ? 'No he podido contactar con Microsoft. Revisa la conexión a internet.' : e.message); }
+}
 // ---------- Conexión y ajustes ----------
 function refresh() {
   $('connect').hidden = demo || !cal || cal.connected;
-  $('status').textContent = demo ? 'Modo demostración: datos inventados' : !cal ? 'Sin configurar' : cal.connected ? 'Conectado a Google Calendar' : 'Sin conectar';
+  $('connectMail').hidden = demo || !mail || mail.connected;
+  const state = x => (x.connected ? 'conectado' : 'sin conectar');
+  $('status').textContent = demo ? 'Modo demostración: datos inventados' : !cal && !mail ? 'Sin configurar'
+    : [cal && 'Calendario ' + state(cal), mail && 'Correo ' + state(mail)].filter(Boolean).join(' · ');
 }
-function openSettings() {
+function openSettings(part) {
+  $('mailId').value = mailId;
+  $('mailError').textContent = '';
+  $('mailOff').hidden = !mailId;
+  $('setMail').open = part === 'mail';
+  $('setCalendar').open = part !== 'mail';
   $('clientId').value = clientId;
   $('idError').textContent = '';
   if (!$('settings').open) $('settings').showModal();
@@ -344,12 +444,14 @@ $('connect').onclick = async () => {
     if (again) again(); else say('Conectado. ¿Qué necesitas?');
   } catch (e) { say(e.message); }
 };
-$('gear').onclick = openSettings;
+$('gear').onclick = () => openSettings(clientId && !mailId ? 'mail' : 'calendar');
 $('close').onclick = () => $('settings').close();
 $('save').onclick = () => {
-  const v = $('clientId').value.trim();
-  if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(v)) {
-    $('idError').textContent = 'Debe terminar en .apps.googleusercontent.com';
+  // Al copiarlo desde un correo o un chat se cuelan espacios, saltos, "http://" o texto delante.
+  const pasted = $('clientId').value.normalize('NFKC').replace(/[\s\u00ad\u200b-\u200f\u2060\ufeff]/g, '').replace(/[\u2010-\u2015]/g, '-').toLowerCase();
+  const v = (/\d+(?:-[a-z0-9_]+)?\.apps\.googleusercontent\.com/.exec(pasted) || [])[0];
+  if (!v) {
+    $('idError').textContent = 'Ese ID no parece completo. Es así: 1234567890-abc123.apps.googleusercontent.com';
     return;
   }
   clientId = v;
@@ -360,7 +462,31 @@ $('save').onclick = () => {
   refresh();
   $('answer').textContent = 'Guardado. Ahora pulsa Conectar.';
 };
+let chooseAccount = false;
+$('connectMail').onclick = () => mail.connect(chooseAccount).catch(e => say(e.message));
+$('mailSave').onclick = () => {
+  const v = (/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/.exec($('mailId').value.normalize('NFKC').replace(/[\s\u00ad\u200b-\u200f\u2060\ufeff]/g, '').replace(/[\u2010-\u2015]/g, '-').toLowerCase()) || [])[0];
+  if (!v) { $('mailError').textContent = 'Ese ID no parece completo. Es así: 12345678-abcd-1234-abcd-1234567890ab'; return; }
+  mailId = v;
+  localStorage.setItem('mailId', v);
+  $('settings').close();
+  if (demo) { location.href = './'; return; }
+  mail = new OutlookMail(v);
+  refresh();
+  $('answer').textContent = 'Guardado. Ahora pulsa Conectar correo.';
+};
+$('mailOff').onclick = () => {
+  if (demo) return;
+  mail.disconnect();
+  chooseAccount = true;
+  reset();
+  $('settings').close();
+  refresh();
+  $('answer').textContent = 'Correo desconectado en este navegador.';
+};
 $('origin').textContent = location.origin;
+$('mailUrl').textContent = mailReturnUrl();
 refresh();
+if (mail && !demo) returnFromMail();
 // Avisa en pantalla cuando caduca el permiso (dura una hora).
 setInterval(refresh, 30000);
