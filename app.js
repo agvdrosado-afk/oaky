@@ -11,7 +11,7 @@ let cal = demo ? new DemoCalendar() : clientId ? new GoogleCalendar(clientId) : 
 let mailId = localStorage.getItem('mailId') || '';
 let mail = demo ? new DemoMail() : mailId ? new OutlookMail(mailId) : null;
 let pending = null;      // { run } a la espera de un sí o un no
-let choices = null;      // { events, pick } a la espera de elegir un evento, o { mails, at } con los correos en pantalla
+let choices = null;      // { events, pick } a la espera de elegir un evento, o { mails, at, del } con los correos en pantalla
 let retry = null;        // orden que se repite tras conectar
 let busy = false;
 let voice = null;        // frase que se está diciendo en voz alta
@@ -19,7 +19,7 @@ let doneUntil = 0;       // hasta cuándo celebra Oaky un cambio hecho
 
 const oaky = crearOaky($('mic'));
 function mood() {
-  oaky.estado(rec ? 'escucha' : busy ? 'piensa' : Date.now() < doneUntil ? 'hecho' : voice ? 'habla' : pending || choices?.events ? 'pregunta' : 'reposo');
+  oaky.estado(rec ? 'escucha' : busy ? 'piensa' : Date.now() < doneUntil ? 'hecho' : voice ? 'habla' : pending || choices?.events || choices?.del ? 'pregunta' : 'reposo');
 }
 
 // ---------- Textos ----------
@@ -198,10 +198,11 @@ function reset() {
   $('list').replaceChildren();
   $('confirm').hidden = true;
 }
-function ask(message, preview, run) {
+// preview: un evento, o las tarjetas ya hechas. extra: { after, isMail }.
+function ask(message, preview, run, extra) {
   reset();
-  pending = { run };
-  $('list').replaceChildren(card(preview));
+  pending = { run, ...extra };
+  $('list').replaceChildren(...(Array.isArray(preview) ? preview : [card(preview)]));
   $('confirm').hidden = false;
   const p = pending;
   say(message + ' ¿Lo confirmo?', () => { if (pending === p && !rec && !busy) listen(); });
@@ -219,10 +220,12 @@ async function handle(phrase) {
   if (!f) return;
   $('text').value = phrase;
   if (pending && YES.test(f)) return confirmPending();
-  if ((pending || choices?.events) && NO.test(f)) { reset(); return say('De acuerdo, no hago nada.'); }
+  if ((pending || choices?.events || choices?.del) && NO.test(f)) { reset(); return say('De acuerdo, no hago nada.'); }
   if (choices?.mails) {
+    const gone = pickDelete(f);
+    if (gone) return gone.length ? proposeTrash(gone) : say('¿Cuál borro? Di «borra el primero», por ejemplo.');
     const m = pickMail(f);
-    if (m) return openMail(m);
+    if (m) return choices.del ? proposeTrash([m]) : openMail(m);
     if (/\b(?:siguiente|anterior)(?: correo| mensaje)?$/.test(f) && !/\b(?:cita|evento|reunion)\b/.test(f)) return say('No hay más correos en esta lista.');
   }
   if (choices?.events && f.split(' ').length <= 3) {
@@ -230,11 +233,12 @@ async function handle(phrase) {
     if (i >= 0 && choices.events[i]) return choices.pick(choices.events[i]);
   }
   const m = interpretMail(phrase);
+  if (m?.here) return say('Primero busca o abre el correo, y después di «bórralo».');
   reset();
   if (m) {
     if (m.type === 'error') return say(m.message);
     if (!mail) { openSettings('mail'); return say('Primero hay que configurar el acceso al correo de Hotmail.'); }
-    return guarded(() => readMail(m), null, phrase);
+    return guarded(() => (m.type === 'mail-delete' ? deleteMail(m) : readMail(m)), null, phrase);
   }
   if (!cal) { openSettings(); return say('Primero hay que configurar el acceso a Google Calendar.'); }
   await guarded(() => execute(interpret(phrase)), () => handle(phrase));
@@ -273,10 +277,11 @@ function confirmPending() {
   return guarded(async () => {
     const done = await p.run();
     reset();
+    if (p.after) p.after();
     doneUntil = Date.now() + 1600;
     setTimeout(mood, 1650);
     say(done);
-  }, confirmPending);
+  }, confirmPending, p.isMail ? '' : undefined);
 }
 
 async function execute(i) {
@@ -337,19 +342,19 @@ async function read(i) {
   say(intro + spoken + more + '.');
 }
 
-// ---------- Correo (solo lectura) ----------
+// ---------- Correo ----------
 function mailWhen(d) {
   const now = new Date();
   const day = same(d, now) ? 'hoy' : same(d, addDays(now, -1)) ? 'ayer' : 'el ' + dayFmt.format(d) + (d.getFullYear() !== now.getFullYear() ? ' de ' + d.getFullYear() : '');
   return `${day} a las ${timeFmt.format(d)}`;
 }
-function mailCard(m, body) {
+function mailCard(m, body, onPick = openMail) {
   const el = document.createElement(body == null ? 'button' : 'div');
   el.className = 'event' + (m.read ? '' : ' unread');
   const add = (tag, text, cls) => { const x = document.createElement(tag); x.textContent = text; if (cls) x.className = cls; el.append(x); };
   add('strong', m.subject);
   add('span', `${m.from} · ${mailWhen(m.date)}${m.read ? '' : ' · sin leer'}`);
-  if (body == null) { add('span', m.preview, 'preview'); el.onclick = () => { if (!busy) openMail(m); }; } else add('p', body || '(Sin texto)', 'body');
+  if (body == null) { add('span', m.preview, 'preview'); el.onclick = () => { if (!busy) onPick(m); }; } else add('p', body || '(Sin texto)', 'body');
   return el;
 }
 // "lee el segundo", "el siguiente"… referido a los correos que hay en pantalla.
@@ -360,13 +365,57 @@ function pickMail(f) {
   if (m[1] === 'anterior') return choices.mails[choices.at - 1];
   return choices.mails[ORDER.findIndex(r => r.test(m[1]))];
 }
+// "bórralo", "borra el segundo", "bórralos todos"… Devuelve los correos, [] si no se sabe cuál, o null si no es eso.
+function pickDelete(f) {
+  const m = /^(?:borra|elimina|quita|tira)(?:r|me)?(l[oa]s?)?(?: (.+))?$/.exec(f);
+  if (!m) return null;
+  const rest = m[2] || '';
+  const { mails, at } = choices;
+  if (/^l[oa]s$/.test(m[1] || '') ? /^(?:tod[oa]s)?$/.test(rest) : !m[1] && /^(?:tod[oa]s|(?:todos )?(?:estos|esos)(?: correos| mensajes)?)$/.test(rest)) return mails;
+  if (m[1] ? !rest : /^(?:(?:el|este|ese) )?(?:correo|mensaje)$|^(?:este|ese)$/.test(rest)) return at >= 0 && mails[at] ? [mails[at]] : mails.length === 1 ? mails : [];
+  const n = /^(?:(?:el|la) )?(?:numero |correo |mensaje )*(\S+)(?: correo| mensaje)?$/.exec(rest);
+  if (!n) return null;
+  if (n[1] === 'ultimo') return [mails[0]];   // el más reciente
+  const found = mails[ORDER.findIndex(r => r.test(n[1]))];
+  return found ? [found] : null;
+}
+function notFound(q) {
+  const name = [...q.from, ...q.about].join(' ');
+  const what = `ningún correo${q.unread ? ' sin leer' : ''}`;
+  say(name ? `No encuentro ${what} con "${name}"${q.range ? ' en esas fechas' : ''}.` : q.unread ? `No tienes ${what}${q.range ? ' en esas fechas' : ''}.` : 'No hay correos en esas fechas.');
+}
+async function deleteMail(q) {
+  const { mails, total, loose, partial } = await mail.find(q);
+  if (!mails.length) return notFound(q);
+  const intro = loose ? `No encuentro correos enviados por "${q.from.join(' ')}", pero sí que lo mencionan. ` : '';
+  // Si se pidió borrar uno y hay varios, o el nombre no es el del remitente, se elige a mano.
+  if (mails.length > 1 && (q.one || loose)) {
+    const some = mails.slice(0, 5);
+    choices = { mails: some, at: -1, del: true };
+    $('list').replaceChildren(...some.map(m => mailCard(m, null, x => proposeTrash([x]))));
+    return say(`${intro}Hay varios${total > 5 ? ', te muestro los 5 últimos' : ''}. ¿Cuál borro? Tócalo o di primero, segundo…`);
+  }
+  choices = { mails, at: -1 };
+  const more = !q.one && q.limit === 20 && (partial || total > mails.length);
+  proposeTrash(mails, intro + (more ? `Hay más de ${mails.length}; borraré solo los más recientes. ` : ''));
+}
+// Siempre pide confirmación y muestra exactamente lo que se va a borrar.
+function proposeTrash(gone, intro = '') {
+  const { mails } = choices;
+  const first = mails.indexOf(gone[0]);
+  const rest = mails.filter(m => !gone.includes(m));
+  const what = gone.length === 1 ? `el correo de ${gone[0].from}, "${gone[0].subject}", ${mailWhen(gone[0].date)}` : `los ${gone.length} correos que ves en pantalla`;
+  ask(`${intro}Voy a enviar a la papelera ${what}.`, gone.map(m => mailCard(m, null, () => {})),
+    async () => { await mail.trash(gone.map(m => m.id)); return gone.length === 1 ? 'Hecho. Está en la papelera.' : 'Hecho. Están en la papelera.'; },
+    { isMail: true, after: () => {
+      if (!rest.length) return;
+      choices = { mails: rest, at: first - 1 };   // así "siguiente" sigue por donde iba
+      $('list').replaceChildren(...rest.map(m => mailCard(m)));
+    } });
+}
 async function readMail(q) {
   const { mails, total, loose, partial } = await mail.find(q);
-  const name = [...q.from, ...q.about].join(' ');
-  if (!mails.length) {
-    const what = `ningún correo${q.unread ? ' sin leer' : ''}`;
-    return say(name ? `No encuentro ${what} con "${name}"${q.range ? ' en esas fechas' : ''}.` : q.unread ? `No tienes ${what}${q.range ? ' en esas fechas' : ''}.` : 'No hay correos en esas fechas.');
-  }
+  if (!mails.length) return notFound(q);
   if (q.open) return showMail(mails[0], { mails, at: 0 });
   choices = { mails, at: -1 };
   $('list').replaceChildren(...mails.map(m => mailCard(m)));
@@ -389,7 +438,13 @@ async function showMail(m, list) {
   reset();
   // Se recuerda la lista para poder pedir "el siguiente".
   choices = { mails: list.mails, at: list.mails.indexOf(m) };
-  $('list').replaceChildren(mailCard(m, body));
+  const shown = mailCard(m, body);
+  const bin = document.createElement('button');
+  bin.className = 'plain bin';
+  bin.textContent = 'Borrar';
+  bin.onclick = () => { if (!busy) proposeTrash([m]); };
+  shown.append(bin);
+  $('list').replaceChildren(shown);
   const { text, cut } = spokenBody(body);
   const head = `Correo de ${m.from}, ${mailWhen(m.date)}.`;
   say(head, null, `${head} Asunto: ${m.subject}. ${text || 'No tiene texto.'}${cut ? ' El resto lo tienes en pantalla.' : ''}`);

@@ -19,6 +19,10 @@ button { font: inherit; padding: 9px 18px; border: 1px solid var(--accent); bord
 button.plain { background: transparent; color: var(--text); border-color: var(--line); }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 #mic { width: 250px; height: 250px; padding: 0; border: 0; border-radius: 32px; background: none; touch-action: pan-y; }
+.phone #mic { width: 280px; height: 280px; }
+.phone main { margin-top: 0; }
+.phone header { padding: 12px 16px; }
+.phone main { padding: 0 16px 32px; }
 #mic canvas, #mic svg { display: block; width: 100%; height: 100%; }
 #mic svg { padding: 36px; }
 #hint { margin: 0 0 22px; padding: 4px 14px; border-radius: 99px; color: var(--soft); }
@@ -33,6 +37,7 @@ button.event:hover { border-color: var(--accent); }
 .event span { color: var(--soft); font-size: 15px; }
 .event.unread { border-left-color: var(--accent); }
 .event .preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.event .bin { justify-self: start; margin-top: 12px; }
 .event .body { margin: 12px 0 0; white-space: pre-wrap; }
 #confirm { display: flex; gap: 10px; width: 100%; margin-top: 16px; }
 .speak { margin-top: 32px; color: var(--soft); font-size: 15px; }

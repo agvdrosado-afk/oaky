@@ -4,11 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calendario por voz</title>
-<link rel="icon" href="icono-192.png">
+<link rel="icon" href="oaky-192.png">
 <link rel="manifest" href="oaky.webmanifest">
 <meta name="theme-color" content="#f4f6f5" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#141817" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="style.css">
+<script>
+// En el teléfono todo se ve más grande, también si Chrome tiene activado "Sitio de ordenador".
+{
+  const side = Math.min(screen.width, screen.height);
+  if (side < 600) {
+    const root = document.documentElement;
+    root.classList.add('phone');
+    root.style.zoom = 1.15 * (innerWidth > screen.width * 1.5 ? innerWidth / screen.width : 1);
+  }
+}
+</script>
 <script src="https://accounts.google.com/gsi/client" async></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js" integrity="sha384-qOkzR5Ke/XkQxuGVJ9hpFEpDlcoLtWwVYhnJf06cLIZa2vaIptSqaubivErzmD5O" crossorigin="anonymous" defer></script>
 <script type="module" src="app.js"></script>
@@ -55,7 +66,7 @@
   </details>
   <details id="setMail" name="ajustes">
   <summary>Correo de Hotmail</summary>
-  <p>Oaky solo pide permiso para <b>leer</b>: no puede enviar, borrar ni cambiar nada.</p>
+  <p>Oaky puede <b>leer</b>, <b>buscar</b> y <b>enviar a la papelera</b>, siempre con tu confirmación. No puede enviar correos.</p>
   <ol>
     <li>Entra con tu Hotmail en <a href="https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank" rel="noopener">Registros de aplicaciones</a> de Microsoft. Si no te deja, antes tienes que crear una <a href="https://azure.microsoft.com/es-es/free/" target="_blank" rel="noopener">cuenta de Azure</a>.</li>
     <li>Pulsa «Nuevo registro», ponle de nombre Oaky y elige <b>solo cuentas personales</b> de Microsoft.</li>

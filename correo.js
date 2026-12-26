@@ -1,11 +1,11 @@
-// Correo de Hotmail/Outlook, SOLO LECTURA: el único permiso que se pide a Microsoft es Mail.Read,
-// que no permite enviar, borrar, mover ni marcar como leído.
+// Correo de Hotmail/Outlook: leer, buscar y enviar a la papelera. El permiso Mail.ReadWrite no permite enviar correos.
+// Lo único que se modifica es con trash(), que mueve a Eliminados; nunca se borra de forma definitiva.
 import { fold, addDays, atMinutes, midnight } from './parser.js';
 import { AuthNeeded } from './calendar.js';
 
 const LOGIN = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/';
 const GRAPH = 'https://graph.microsoft.com/v1.0/me/';
-const SCOPE = 'https://graph.microsoft.com/Mail.Read offline_access';
+const SCOPE = 'https://graph.microsoft.com/Mail.ReadWrite offline_access';
 const FIELDS = 'id,subject,from,receivedDateTime,isRead,bodyPreview,parentFolderId';
 const HIDDEN = ['junkemail', 'deleteditems', 'sentitems', 'drafts'];   // no salen en las búsquedas
 const DAY = 864e5;
@@ -50,7 +50,7 @@ export class OutlookMail {
   constructor(clientId) {
     this.clientId = clientId;
     const saved = JSON.parse(localStorage.getItem('mailToken') || 'null');
-    this.token = saved && saved.clientId === clientId ? saved : null;
+    this.token = saved && saved.clientId === clientId && saved.scope === SCOPE ? saved : null;
   }
 
   get connected() { return !!this.token && Date.now() < Math.max(this.token.expires, this.token.refresh ? this.token.until : 0); }
@@ -76,7 +76,7 @@ export class OutlookMail {
     sessionStorage.removeItem('mailLogin');
     if (!login || login.state !== back.get('state')) throw new Error('La conexión con el correo no se ha completado. Vuelve a pulsar Conectar correo.');
     if (back.has('error')) {
-      throw new Error(back.get('error') === 'access_denied' ? 'No has dado permiso para leer el correo.'
+      throw new Error(back.get('error') === 'access_denied' ? 'No has dado permiso para usar el correo.'
         : 'Microsoft no ha dado permiso: ' + (back.get('error_description') || back.get('error')).split(/\r?\n/)[0]);
     }
     await this.requestToken({ grant_type: 'authorization_code', code: back.get('code'), redirect_uri: mailReturnUrl(), code_verifier: login.verifier }, Date.now() + DAY - 60000);
@@ -90,21 +90,26 @@ export class OutlookMail {
       if (r.error === 'invalid_grant' && body.grant_type === 'refresh_token') { this.disconnect(); throw new AuthNeeded(); }
       throw new Error('Microsoft no ha dado permiso: ' + (r.error_description || r.error || res.status).toString().split(/\r?\n/)[0]);
     }
-    this.token = { clientId: this.clientId, access: r.access_token, expires: Date.now() + (r.expires_in - 60) * 1000, refresh: r.refresh_token || body.refresh_token, until };
+    this.token = { clientId: this.clientId, scope: SCOPE, access: r.access_token, expires: Date.now() + (r.expires_in - 60) * 1000, refresh: r.refresh_token || body.refresh_token, until };
     localStorage.setItem('mailToken', JSON.stringify(this.token));
   }
 
   disconnect() { this.token = null; this.hidden = null; localStorage.removeItem('mailToken'); }
 
-  async get(path, params = {}, headers = {}) {
+  get(path, params, headers) { return this.call('GET', path, params, headers); }
+
+  async call(method, path, params = {}, headers = {}, body) {
     if (!this.connected) throw new AuthNeeded();
     if (Date.now() >= this.token.expires) await this.requestToken({ grant_type: 'refresh_token', refresh_token: this.token.refresh }, this.token.until);
     const query = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
-    const res = await fetch(`${GRAPH}${path}?${query}`, { headers: { Authorization: 'Bearer ' + this.token.access, ...headers } });
+    const res = await fetch(`${GRAPH}${path}?${query}`, {
+      method, body: body && JSON.stringify(body),
+      headers: { Authorization: 'Bearer ' + this.token.access, ...(body && { 'Content-Type': 'application/json' }), ...headers },
+    });
     if (res.status === 401) { this.disconnect(); throw new AuthNeeded(); }
     if (!res.ok) {
       const detail = await res.json().catch(() => null);
-      throw new Error('El correo ha respondido con un error: ' + (detail?.error?.message || res.status));
+      throw Object.assign(new Error('El correo ha respondido con un error: ' + (detail?.error?.message || res.status)), { status: res.status });
     }
     return res.json();
   }
@@ -157,6 +162,15 @@ export class OutlookMail {
     };
   }
 
+  // Envía a la papelera (Eliminados), de donde se pueden recuperar.
+  async trash(ids) {
+    for (const id of ids) {
+      try { await this.call('POST', 'messages/' + encodeURIComponent(id) + '/move', {}, {}, { destinationId: 'deleteditems' }); } catch (e) {
+        if (e.status !== 404) throw e;   // 404: ya no estaba ahí, por ejemplo al repetir tras un corte
+      }
+    }
+  }
+
   // Leerlo aquí no lo marca como leído.
   async body(id) {
     const r = await this.get('messages/' + encodeURIComponent(id), { $select: 'body,uniqueBody' }, { Prefer: 'outlook.body-content-type="text"' });
@@ -191,5 +205,6 @@ export class DemoMail {
       return { mails: all.slice(0, x.limit), total: all.length };
     });
   }
+  async trash(ids) { this.mails = this.mails.filter(m => !ids.includes(m.id)); }
   async body(id) { return cleanBody(this.mails.find(m => m.id === id).text); }
 }
