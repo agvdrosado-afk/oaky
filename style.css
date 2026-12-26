@@ -43,6 +43,7 @@ button.event:hover { border-color: var(--accent); }
 .event .body { margin: 12px 0 0; white-space: pre-wrap; }
 #confirm { display: flex; gap: 10px; width: 100%; margin-top: 16px; }
 .speak { margin-top: 32px; color: var(--soft); font-size: 15px; }
+.hush { margin-top: 6px; }
 .voice { margin-top: 10px; color: var(--soft); font-size: 15px; }
 select { font: inherit; margin-left: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); }
 dialog { max-width: 560px; width: calc(100% - 32px); padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); }

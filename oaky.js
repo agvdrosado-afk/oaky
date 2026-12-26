@@ -1,5 +1,5 @@
 // Oaky, el avatar que hace de botón para hablar. Adaptado de "Oaky, avatar 3D.html".
-// crearOaky(botón) devuelve { estado(nombre), arrastrado() }.
+// crearOaky(botón) devuelve { estado(nombre, hablando), arrastrado() }. Al hablar abre los ojos y gira el sol.
 // Estados: reposo, escucha, piensa, habla, pregunta, hecho.
 // Si no se puede mostrar en 3D, se usa la versión plana.
 
@@ -15,7 +15,7 @@ const estados = {
   reposo: {},
   escucha: { listen: 1, abre: 1, pitch: .1, roll: -.07, hoja: .42, alto: 1.03 },
   piensa: { think: 1, abre: 1, dx: .09, dy: .12, pitch: -.12, yaw: .24, roll: .05, hoja: -.1 },
-  habla: { talk: 1, hoja: .12 },
+  habla: { talk: 1, abre: 1, hoja: .12 },
   pregunta: { abre: 1, roll: .17, yaw: -.1, hoja: .3 },
   hecho: { done: 1, hoja: .2, alto: 1.02 },
 };
@@ -43,7 +43,7 @@ export function crearOaky(boton) {
   try {
     if (T) return oaky3D(boton);
   } catch (e) { console.warn('Oaky se muestra en versión plana:', e); }
-  const estado = k => { boton.innerHTML = plano({ ...base, ...estados[k] }, k === 'piensa'); };
+  const estado = (k, hablando) => { boton.innerHTML = plano({ ...base, ...estados[k], ...(hablando && { abre: 1 }) }, hablando || k === 'piensa'); };
   estado('reposo');
   return { estado, arrastrado: () => false };
 }
@@ -190,7 +190,7 @@ function oaky3D(boton) {
     hoja.rotation.z = .5;
     hoja.scale.setScalar(1.14);
   }
-  // ---------- Sol que da vueltas mientras piensa ----------
+  // ---------- Sol que da vueltas mientras piensa o habla ----------
   const VUELTA = 1.5, ESTELA = 3.4, RADIO = 1.42, PASOS = 72;   // segundos por vuelta; largo de la estela en radianes
   const sol = grp(S);
   const bola = new T.Mesh(new T.SphereGeometry(.15, 32, 24), new T.MeshBasicMaterial({ color: '#ffc62e', transparent: true }));
@@ -224,10 +224,10 @@ function oaky3D(boton) {
   const orbita = a => V(Math.cos(a) * RADIO, 1.02 - sn(a) * .5, sn(a) * RADIO);
   const amarillo = new T.Color('#ffc21f'), naranja = new T.Color('#ff6a0a'), tinte = new T.Color();
   let brillo = 0, giro = 2.6, quieto = 9;
-  const amanecer = (dt, pensando) => {
+  const amanecer = (dt, activo) => {
     // Aunque la respuesta llegue enseguida, da al menos una vuelta.
-    quieto = pensando ? Math.min(quieto + dt, 8) : quieto + dt;
-    brillo = mix(brillo, pensando || quieto < VUELTA ? 1 : 0, 1 - Math.exp(-dt * (pensando ? 9 : 5)));
+    quieto = activo ? Math.min(quieto + dt, 8) : quieto + dt;
+    brillo = mix(brillo, activo || quieto < VUELTA ? 1 : 0, 1 - Math.exp(-dt * (activo ? 9 : 5)));
     sol.visible = brillo > .01;
     luz.intensity = brillo * 2.6;
     if (!sol.visible) return;
@@ -266,10 +266,10 @@ function oaky3D(boton) {
 
   // ---------- Animación ----------
   const now = { ...base };
-  let est = 'reposo', te = 0, t = 0, bl = 2.6, gx = 0, gy = 0, hv = 0, ha = 0;
+  let hablando = false, est = 'reposo', te = 0, t = 0, bl = 2.6, gx = 0, gy = 0, hv = 0, ha = 0;
   const pose = dt => {
     t += dt; te += dt;
-    const on = calm.matches ? 0 : 1, k = 1 - Math.exp(-dt * 6), tg = { ...base, ...estados[est] }, p = now;
+    const on = calm.matches ? 0 : 1, k = 1 - Math.exp(-dt * 6), tg = { ...base, ...estados[est], ...(hablando && { abre: 1 }) }, p = now;
     for (const i in base) p[i] = mix(p[i], tg[i], k);
     rot = mix(rot, rotT, 1 - Math.exp(-dt * 10));
     const br = sn(t * 1.7) * on, fr = on * p.talk * (.5 + .5 * sn(t * 1.3)) * sn(t * 7.2);
@@ -290,7 +290,7 @@ function oaky3D(boton) {
     cara({ abre: p.abre, lid, dx: p.dx + gx * .07 * m, dy: p.dy + gy * .05 * m });
     som.scale.setScalar(ancho);
     som.rotation.z = root.rotation.y;
-    amanecer(dt, est === 'piensa');
+    amanecer(dt, hablando || est === 'piensa');
   };
 
   boton.replaceChildren(cv);
@@ -310,7 +310,7 @@ function oaky3D(boton) {
   requestAnimationFrame(loop);
 
   return {
-    estado: k => { if (k !== est && estados[k]) { est = k; te = 0; if (k === 'piensa') quieto = 0; } },
+    estado: (k, habla) => { hablando = !!habla; if (k !== est && estados[k]) { est = k; te = 0; if (k === 'piensa') quieto = 0; } },
     arrastrado: () => mov >= 12,   // margen para el temblor del dedo
   };
 }

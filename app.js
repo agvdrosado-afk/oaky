@@ -22,7 +22,7 @@ let doneUntil = 0;       // hasta cuándo celebra Oaky un cambio hecho
 
 const oaky = crearOaky($('mic'));
 function mood() {
-  oaky.estado(rec ? 'escucha' : busy ? 'piensa' : Date.now() < doneUntil ? 'hecho' : voice ? 'habla' : pending || choices?.events || choices?.del || choices?.act ? 'pregunta' : 'reposo');
+  oaky.estado(rec ? 'escucha' : busy ? 'piensa' : Date.now() < doneUntil ? 'hecho' : voice ? 'habla' : pending || choices?.events || choices?.del || choices?.act ? 'pregunta' : 'reposo', !!voice && !rec);
 }
 
 // ---------- Textos ----------
@@ -59,7 +59,7 @@ const NO_VOICE = 8000;      // si no se dice nada
 function listen() {
   if (!Recognition) return say('Este navegador no reconoce la voz. Usa Microsoft Edge en el ordenador o Chrome en el móvil, o escribe la orden.');
   if (rec) { rec.finish(); return; }
-  speechSynthesis.cancel();
+  quiet();
   const engine = new Recognition();
   engine.lang = 'es-ES';
   engine.interimResults = true;
@@ -77,8 +77,7 @@ function listen() {
     over = true;
     clearTimeout(timer);
     mood();
-    $('hint').classList.remove('on');
-    $('hint').textContent = 'Pulsa y habla';
+    showHint();
     if (!use) return;
     if (failure) say(failure);
     else if (all()) handle(all());
@@ -96,11 +95,12 @@ function listen() {
   };
   engine.onresult = ev => {
     if (rec !== session) return;
+    micAllowed = true;
     text = joinSpeech([...ev.results].map(r => r[0].transcript));
     $('text').value = all();
     if (over) return;
     const f = plain(all());
-    wait(pending && (YES.test(f) || NO.test(f)) ? PAUSE_ANSWER : PAUSE);
+    wait(pending && (YES.test(f) || NO.test(f)) ? PAUSE_ANSWER : ONLY_SILENCE.test(f) ? 500 : PAUSE);
   };
   engine.onerror = ev => {
     failure = {
@@ -124,7 +124,71 @@ function listen() {
   $('hint').classList.add('on');
   $('hint').textContent = 'Te escucho… Púlsame si ya has terminado';
   wait(NO_VOICE);
-  engine.start();
+  // El navegador solo admite una escucha a la vez: se espera a que se cierre la de "silencio".
+  guardClosed.then(() => { if (rec === session && !over) try { engine.start(); } catch { close(true); } });
+}
+
+// ---------- "Silencio" ----------
+// Mientras Oaky habla, una segunda escucha espera solo esa palabra.
+const SILENCE = /\b(?:silencio|callate|calla)\b/;
+const ONLY_SILENCE = /^(?:oaky )?(?:silencio|callate|calla)(?: (?:oaky|por favor))?$/;
+let micAllowed = false;
+navigator.permissions?.query({ name: 'microphone' }).then(p => {
+  micAllowed = p.state === 'granted';
+  p.onchange = () => { micAllowed = p.state === 'granted'; };
+}).catch(() => {});
+let guard = null;
+let guardClosed = Promise.resolve();
+function showHint() {
+  if (rec) return;
+  $('hint').classList.remove('on');
+  $('hint').textContent = guard ? 'Di «silencio» y me callo' : 'Pulsa y habla';
+}
+function startGuard(spoken) {
+  // Sin permiso no se pregunta aquí; y si el propio texto dice "silencio", Oaky se callaría a sí mismo.
+  if (!Recognition || !micAllowed || !$('hush').checked || SILENCE.test(plain(spoken))) return;
+  stopGuard();
+  const g = guard = { engine: null, quick: 0 };
+  const open = () => {
+    if (guard !== g) return;
+    const engine = g.engine = new Recognition();
+    engine.lang = 'es-ES';
+    engine.interimResults = true;
+    engine.continuous = true;
+    const began = Date.now();
+    let closed;
+    guardClosed = new Promise(r => { closed = r; });
+    engine.onresult = ev => { if (guard === g && [...ev.results].some(r => SILENCE.test(plain(r[0].transcript)))) quiet(); };
+    engine.onerror = ev => { if (/not-allowed|audio-capture|service-not-allowed|network/.test(ev.error)) g.quick = 9; };
+    engine.onend = () => {
+      closed();
+      if (guard !== g) return;
+      g.quick = Date.now() - began < 700 ? g.quick + 1 : g.quick;
+      if (g.quick > 4) { guard = null; showHint(); } else setTimeout(open, 150);
+    };
+    try { engine.start(); } catch { closed(); guard = null; showHint(); }
+  };
+  guardClosed.then(open);
+  showHint();
+}
+function stopGuard() {
+  const g = guard;
+  if (!g) return;
+  guard = null;
+  if (g.engine) {
+    const closed = guardClosed;
+    guardClosed = Promise.race([closed, new Promise(r => setTimeout(r, 600))]);   // por si el navegador no avisa del cierre
+    g.engine.abort();
+  }
+  showHint();
+}
+// Deja de hablar al momento, sin decir ni cambiar nada más.
+function quiet() {
+  if (voice) voice.off = true;
+  voice = null;
+  stopGuard();
+  speechSynthesis.cancel();
+  mood();
 }
 // Voces de mejor a peor: naturales de España, otras de España, naturales de otros países.
 const langOf = v => v.lang.replace('_', '-');   // Android escribe es_ES
@@ -159,20 +223,24 @@ function say(message, then, spoken = message) {
   $('answer').textContent = message;
   mood();
   if (!$('speak').checked || !window.speechSynthesis) return;
-  speechSynthesis.cancel();
+  quiet();
   const chosen = currentVoice();
   // Las respuestas largas se dicen por trozos: algunos navegadores se callan a mitad de un texto largo.
   const parts = spoken.length > 250 ? spoken.match(/.{1,200}[.!?…](?=\s|$)|.{1,200}(?:\s|$)|\S+/gs) : [spoken];
   const talk = { parts: [] };   // guarda los trozos para que el navegador no los descarte antes de decirlos
-  const finish = () => { if (voice === talk) { voice = null; mood(); } };
+  const finish = () => { if (voice === talk) { voice = null; stopGuard(); mood(); } };
   parts.forEach((part, n) => {
     const u = new SpeechSynthesisUtterance(part);
     u.lang = 'es-ES';
     if (chosen) { u.voice = chosen; u.lang = langOf(chosen); }
     u.rate = 0.95;
-    u.onstart = () => { voice = talk; mood(); };
+    u.onstart = () => {
+      if (talk.off) return;
+      if (voice !== talk) { voice = talk; startGuard(spoken); }
+      mood();
+    };
     u.onerror = finish;
-    if (n === parts.length - 1) u.onend = () => { finish(); if (then) then(); };
+    if (n === parts.length - 1) u.onend = () => { finish(); if (then && !talk.off) then(); };
     talk.parts.push(u);
     speechSynthesis.speak(u);
   });
@@ -218,9 +286,9 @@ const plain = s => fold(s).replace(/[.,;!?¡¿]/g, ' ').replace(/\s+/g, ' ').tri
 const ORDER = [/\b(?:1|uno|una|primer[oa]?)\b/, /\b(?:2|dos|segund[oa])\b/, /\b(?:3|tres|tercer[oa]?)\b/, /\b(?:4|cuatro|cuart[oa])\b/, /\b(?:5|cinco|quint[oa])\b/];
 
 async function handle(phrase) {
-  if (busy) return;
   const f = plain(phrase);
-  if (!f) return;
+  if (ONLY_SILENCE.test(f)) { quiet(); $('text').value = ''; return; }
+  if (busy || !f) return;
   $('text').value = phrase;
   if (pending && YES.test(f)) return confirmPending();
   if ((pending || choices?.events || choices?.del || choices?.act) && NO.test(f)) { reset(); return say('De acuerdo, no hago nada.'); }
@@ -287,7 +355,7 @@ async function guarded(work, again, mailPhrase) {
 function confirmPending() {
   if (!pending || busy) return;
   const p = pending;
-  speechSynthesis.cancel();
+  quiet();
   if (rec) rec.cancel();
   return guarded(async () => {
     const done = await p.run();
@@ -582,7 +650,10 @@ $('form').onsubmit = ev => { ev.preventDefault(); $('text').blur(); if (rec) rec
 $('yes').onclick = confirmPending;
 $('no').onclick = () => { if (rec) rec.cancel(); reset(); say('De acuerdo, no hago nada.'); };
 $('speak').checked = localStorage.getItem('speak') !== 'no';
-$('speak').onchange = () => { localStorage.setItem('speak', $('speak').checked ? 'si' : 'no'); speechSynthesis.cancel(); };
+$('speak').onchange = () => { localStorage.setItem('speak', $('speak').checked ? 'si' : 'no'); quiet(); };
+// En el móvil viene apagado: allí abrir el micrófono puede cortar la voz de Oaky.
+$('hush').checked = (localStorage.getItem('hush') || (/Android|iPhone|iPad/i.test(navigator.userAgent) ? 'no' : 'si')) === 'si';
+$('hush').onchange = () => { localStorage.setItem('hush', $('hush').checked ? 'si' : 'no'); if (!$('hush').checked) stopGuard(); };
 fillVoices();
 speechSynthesis.onvoiceschanged = fillVoices;
 $('voice').onchange = () => {
