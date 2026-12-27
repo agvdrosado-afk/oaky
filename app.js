@@ -4,6 +4,7 @@ import { GoogleTasks, DemoTasks } from './tareas.js';
 import { interpretTask, ordinal, taskWords, DONE } from './parser-tareas.js';
 import { interpretMail } from './parser-correo.js';
 import { OutlookMail, DemoMail, mailReturnUrl, spokenBody } from './correo.js';
+import { setupWind } from './viento.js';
 import { crearOaky } from './oaky.js';
 
 const $ = id => document.getElementById(id);
@@ -318,6 +319,10 @@ async function handle(phrase) {
   if (choices?.events && f.split(' ').length <= 3) {
     const i = ORDER.findIndex(r => r.test(f));
     if (i >= 0 && choices.events[i]) return choices.pick(choices.events[i]);
+  }
+  if (/\b(?:viento|spots?)\b/.test(f) && /^(?:que|como|donde|hay|hace|hara|va a|dime|dame|mira|abre|muestra|muestrame|ensename|prediccion|prevision|informe|viento|el viento)\b/.test(f)) {
+    reset();
+    return openWind(/\bpasado manana\b/.test(f) ? 2 : /\bmanana\b/.test(f) ? 1 : 0);
   }
   if (choices?.tasks) {
     const t = pickTask(f);
@@ -660,6 +665,12 @@ function openSettings(part) {
   if (!$('settings').open) $('settings').showModal();
 }
 
+// ---------- Viento ----------
+const openWind = setupWind($('wind'), text => { const old = $('answer').textContent; say(text); $('answer').textContent = old; });
+$('wing').onclick = () => { if (rec) rec.cancel(); quiet(); openWind(0); };
+$('windClose').onclick = () => $('wind').close();
+$('wind').onclose = quiet;
+
 // Arrastrar a Oaky lo gira; solo un clic limpio (o el teclado) empieza a escuchar.
 $('mic').onclick = ev => { if (!ev.detail || !oaky.arrastrado()) listen(); };
 $('form').onsubmit = ev => { ev.preventDefault(); $('text').blur(); if (rec) rec.cancel(); handle($('text').value); };
@@ -669,7 +680,7 @@ $('speak').checked = localStorage.getItem('speak') !== 'no';
 $('speak').onchange = () => { localStorage.setItem('speak', $('speak').checked ? 'si' : 'no'); quiet(); };
 $('hush').checked = localStorage.getItem('hush') !== 'no';
 // Un toque en cualquier zona libre de la pantalla también lo calla.
-document.addEventListener('click', ev => { if (voice && !ev.target.closest('button, input, select, label, a, dialog')) quiet(); });
+document.addEventListener('click', ev => { if (voice && !ev.target.closest('button, input, select, label, a, summary, #settings')) quiet(); });
 $('hush').onchange = () => { localStorage.setItem('hush', $('hush').checked ? 'si' : 'no'); if (!$('hush').checked) stopGuard(); };
 fillVoices();
 speechSynthesis.onvoiceschanged = fillVoices;
