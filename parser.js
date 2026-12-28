@@ -340,6 +340,7 @@ function cleanTitle(s) {
   const t = new Text(s);
   t.take(/\b(?:en|a|de) (?:el |mi |la )?(?:google )?(?:calendario|calendar|agenda)\b/);
   t.take(/^(?:(?:un |una |el |la )?(?:nuevo |nueva )?evento(?: (?:llamado|titulado|que se llame|de|para|con el nombre(?: de)?))?\b ?)/);
+  t.take(/^para (?=(?:el|la|los|las|un|una) )/);
   t.take(/^(?:un|una|unos|unas|el|la|los|las|que|de|para)\b(?! (?:un|una)$)/);
   for (let i = 0; i < 3; i++) t.take(/ (?:el|la|de|del|a|al|para|en|y|con|por)$/);
   return t.s ? t.s[0].toUpperCase() + t.s.slice(1) : '';
@@ -348,7 +349,7 @@ function cleanTitle(s) {
 export const STOP = new Set(('a al algo algun alguna alguno agenda calendario con cual cuales cuando cuanto de del dia dime el en es esa ese esta ' +
   'este evento eventos citas reuniones planes plan compromisos compromiso hay la las lee leeme lo los me mi mis mostrar muestra muestrame ' +
   'ensename ensename para por que se ser sera si tengo tenia tuve hice tiene todo todos toda todas un una unos unas y yo hora consulta consultar ' +
-  'ver mira libre ocupado ocupada estoy disponible como hacer cosas pendiente nada proximo proxima siguiente google cosa nombre titulo empieza cae').split(' '));
+  'ver mira libre ocupado ocupada estoy disponible como hacer cosas pendiente nada proximo proxima siguiente google cosa nombre titulo empieza cae tenemos teniamos era eran presenta quedado quedamos he hemos mucho mucha lio jaleo ocupacion toca fecha acaba termina').split(' '));
 export const GENERIC = new Set(['cita', 'reunion', 'llamada']);
 export const keywords = s => (fold(s).match(/[a-z0-9]+/g) || []).filter(w => !STOP.has(w));
 

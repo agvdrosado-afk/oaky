@@ -89,5 +89,10 @@ async function pull(google) {
 export async function driveSync(google) {
   const r = laptop ? { got: await push(google), empty: false } : await pull(google);
   localStorage.setItem('drive_hora', new Date().toISOString());
+  // La carpeta oculta depende de la cuenta de Google y del proyecto: si no coinciden, cada aparato ve una distinta.
+  const files = await list(google), who = await call(google, 'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)').then(x => x.json(), () => null);
+  r.account = who?.user?.emailAddress || '';
+  r.project = google.clientId.split('-')[0];
+  r.names = FILES.filter(f => files.some(x => x.name === f.name)).map(f => (f.name === 'bici.csv' ? 'rutas' : 'inmersiones'));
   return r;
 }

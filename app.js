@@ -1,6 +1,7 @@
 import { COLORS, joinSpeech, interpret, filterEvents, matchesTime, reschedule, fold, addDays, midnight } from './parser.js';
 import { GoogleCalendar, DemoCalendar, AuthNeeded } from './calendar.js';
 import { GoogleTasks, DemoTasks } from './tareas.js';
+import { natural } from './natural.js';
 import { interpretTask, ordinal, taskWords, DONE } from './parser-tareas.js';
 import { interpretMail } from './parser-correo.js';
 import { OutlookMail, DemoMail, mailReturnUrl, spokenBody } from './correo.js';
@@ -292,7 +293,7 @@ function reset() {
 // preview: un evento, o las tarjetas ya hechas. extra: { after, isMail }.
 function ask(message, preview, run, extra) {
   reset();
-  pending = { run, ...extra };
+  pending = { run, message, phrase: lastPhrase, ...extra };
   $('list').replaceChildren(...(Array.isArray(preview) ? preview : [card(preview)]));
   $('confirm').hidden = false;
   const p = pending;
@@ -305,13 +306,13 @@ const NO = /^(?:(?:no|cancela|cancelar|olvidalo|dejalo|nada|para)\s*)+$/;
 const plain = s => fold(s).replace(/[.,;!?¡¿]/g, ' ').replace(/\s+/g, ' ').trim();
 const ORDER = [/\b(?:1|uno|una|primer[oa]?)\b/, /\b(?:2|dos|segund[oa])\b/, /\b(?:3|tres|tercer[oa]?)\b/, /\b(?:4|cuatro|cuart[oa])\b/, /\b(?:5|cinco|quint[oa])\b/];
 
-async function handle(phrase) {
-  const f = plain(phrase);
+async function handle(heard) {
+  let phrase = heard, f = plain(heard);
   if (ONLY_SILENCE.test(f)) { quiet(); $('text').value = ''; return; }
   if (busy || !f) return;
   $('text').value = phrase;
   if (pending && YES.test(f)) return confirmPending();
-  if ((pending || choices?.events || choices?.del || choices?.act) && NO.test(f)) { reset(); return say('De acuerdo, no hago nada.'); }
+  if ((pending || choices?.events || choices?.del || choices?.act) && NO.test(f)) { if (pending) misheard(pending.phrase, pending.message); reset(); return say('De acuerdo, no hago nada.'); }
   if (choices?.mails) {
     const gone = pickDelete(f);
     if (gone) return gone.length ? proposeTrash(gone) : say('¿Cuál borro? Di «borra el primero», por ejemplo.');
@@ -323,11 +324,19 @@ async function handle(phrase) {
     const i = ORDER.findIndex(r => r.test(f));
     if (i >= 0 && choices.events[i]) return choices.pick(choices.events[i]);
   }
+  // A partir de aquí se trabaja con la frase traducida a una orden conocida.
+  lastPhrase = heard;
+  const picked = choices?.tasks && pickTask(f);
+  if (picked) return proposeTask(picked.task, choices.tasks, picked.act);
+  phrase = natural(heard);
+  f = plain(phrase);
+  const chat = smallTalk(f);
+  if (chat) { reset(); return say(chat); }
   const book = /^(?:(?:abre|abreme|muestra|muestrame|ensename|ver|quiero ver|mira) )?(?:(?:mis?|las?|el) )*(?:(inmersiones|inmersion|logbook|diario de buceo)|(?:rutas|salidas|sesiones|entrenamientos)(?: (?:en|de|con) (?:la )?(?:bici|bicicleta))?|bici|bicicleta|ciclismo)$/.exec(f);
   if (book) { reset(); return openLogbook(book[1] ? 'dives' : 'bikes'); }
-  if (/^(?:actualiza|sincroniza)(?:r|me)?(?: (?:(?:mis?|las?|los|el|en|de|con|y) )*(?:rutas|bici|bicicleta|garmin|inmersiones|buceo|movil|telefono|datos|todo|drive))*$/.test(f)) { reset(); return guarded(async () => say(await syncAll(true)), () => handle(phrase)); }
+  if (/^(?:actualiza|sincroniza)(?:r|me)?(?: (?:(?:mis?|las?|los|el|en|de|con|y) )*(?:rutas|bici|bicicleta|garmin|inmersiones|buceo|movil|telefono|datos|todo|drive))*$/.test(f)) { reset(); return guarded(async () => say(await syncAll(true)), () => handle(heard)); }
   // Preguntas sobre la bici y el buceo: "cuántos kilómetros hice en mayo", "mi inmersión más profunda"…
-  const logQuestion = askLog(phrase, new Date(), lastLog);
+  const logQuestion = askLog(heard, new Date(), lastLog) || askLog(phrase, new Date(), lastLog);
   if (logQuestion) { reset(); return answerLogbook(logQuestion); }
   if (/\b(?:viento|spots?)\b/.test(f) && /^(?:que|como|donde|hay|hace|hara|va a|dime|dame|mira|abre|muestra|muestrame|ensename|prediccion|prevision|informe|viento|el viento)\b/.test(f)) {
     reset();
@@ -341,21 +350,60 @@ async function handle(phrase) {
   if (k) {
     const shown = choices?.tasks;
     reset();
-    if (k.type === 'error') return say(k.message);
+    if (k.type === 'error') return notUnderstood(k.message);
     if (!cal) { openSettings(); return say('Primero hay que configurar el acceso a Google.'); }
-    return guarded(() => runTask(k, shown), () => handle(phrase));
+    return guarded(() => runTask(k, shown), () => handle(heard));
   }
   const m = interpretMail(phrase);
   if (m?.here) return say('Primero busca o abre el correo, y después di «bórralo».');
   reset();
   if (m) {
-    if (m.type === 'error') return say(m.message);
+    if (m.type === 'error') return notUnderstood(m.message);
     if (!mail) { openSettings('mail'); return say('Primero hay que configurar el acceso al correo de Hotmail.'); }
-    return guarded(() => (m.type === 'mail-delete' ? deleteMail(m) : readMail(m)), null, phrase);
+    return guarded(() => (m.type === 'mail-delete' ? deleteMail(m) : readMail(m)), null, heard);
   }
   if (!cal) { openSettings(); return say('Primero hay que configurar el acceso a Google Calendar.'); }
-  await guarded(() => execute(interpret(phrase)), () => handle(phrase));
+  await guarded(() => execute(interpret(phrase)), () => handle(heard));
 }
+
+// Saludos y preguntas que no son órdenes.
+function smallTalk(f) {
+  if (/^(?:hola|buenas|buenos dias|buenas tardes|buenas noches|oaky|oye)(?: oaky)?$/.test(f)) return 'Hola. ¿Qué necesitas?';
+  if (/^(?:muchas )?gracias(?: oaky)?$/.test(f)) return 'De nada.';
+  if (/^(?:olvidalo|dejalo|dejalo estar|nada|da igual|ya esta|no hay problema)$/.test(f)) return 'De acuerdo.';
+  if (/^(?:ayuda|que (?:puedes|sabes) hacer|que (?:te )?puedo (?:decirte|decir|pedirte|pedir)|como (?:funcionas|te hablo))$/.test(f)) return 'Puedo decirte qué tienes en el calendario, apuntar, mover y borrar citas, llevar tus tareas, leer y buscar tu correo de Hotmail, decirte el viento para wing y contarte tus rutas en bici y tus inmersiones. Por ejemplo: «qué tengo mañana», «mañana a las 5 tengo dentista» o «tengo que comprar pan».';
+  if (/^(?:que|como) (?:tiempo|temperatura)\b.*\b(?:hace|hara|va a hacer|hay)\b|\b(?:va a llover|llueve|llovera)\b/.test(f)) return 'El tiempo no lo sé, solo el viento. Prueba con «qué viento hace mañana».';
+  return null;
+}
+
+// ---------- Lo que Oaky no entiende ----------
+// Se guarda solo en este aparato, para poder repasarlo en Ajustes.
+let lastPhrase = '';
+const misses = () => { try { return JSON.parse(localStorage.getItem('noEntendido')) || []; } catch { return []; } };
+function misheard(phrase, answer) {
+  if (!phrase || demo) return;
+  const list = misses().filter(x => x.phrase !== phrase);
+  list.push({ at: new Date().toISOString(), phrase, answer });
+  try { localStorage.setItem('noEntendido', JSON.stringify(list.slice(-100))); } catch { /* sin sitio: no se apunta */ }
+}
+function notUnderstood(message) { misheard(lastPhrase, message); return say(message); }
+function showMisses() {
+  const list = misses().reverse();
+  $('missList').replaceChildren(...list.map(x => {
+    const li = document.createElement('li'), b = document.createElement('b');
+    b.textContent = '«' + x.phrase + '»';
+    li.append(b, ' ' + x.answer);
+    return li;
+  }));
+  $('missState').textContent = list.length ? '' : 'Todavía no hay ninguna.';
+  $('missCopy').hidden = $('missClear').hidden = !list.length;
+}
+$('setMiss').ontoggle = () => { if ($('setMiss').open) showMisses(); };
+$('missCopy').onclick = async () => {
+  const text = misses().map(x => `${x.phrase}  →  ${x.answer}`).join('\n');
+  try { await navigator.clipboard.writeText(text); $('missState').textContent = 'Copiadas.'; } catch { $('missState').textContent = 'No he podido copiarlas. Selecciónalas y cópialas a mano.'; }
+};
+$('missClear').onclick = () => { localStorage.removeItem('noEntendido'); showMisses(); };
 
 // Con el correo se pasa la frase (o '') en lugar de la función para repetir: conectar recarga la página.
 async function guarded(work, again, mailPhrase) {
@@ -398,7 +446,7 @@ function confirmPending() {
 }
 
 async function execute(i) {
-  if (i.type === 'error') return say(i.message);
+  if (i.type === 'error') return notUnderstood(i.message);
   if (i.type === 'read') return read(i);
   if (i.type === 'create') {
     return ask(`Voy a crear "${i.title}", ${describe(i)}${COLORS[i.color] ? `, en ${COLORS[i.color].name}` : ""}.`, i, async () => { await cal.insert(i); return 'Hecho. Evento creado.'; });
@@ -677,6 +725,7 @@ function openSettings(part) {
 
 // ---------- Garmin y Drive ----------
 let garminOn = false;
+let driveInfo = null;
 let lastSync = 0;
 const clock = iso => (iso ? new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)) : '');
 // Portátil: Garmin → este ordenador → Drive. Teléfono: Drive → este teléfono. Con force avisa de todo; si no, trabaja en silencio.
@@ -697,9 +746,11 @@ async function syncAll(force) {
   } catch (e) { if (force) said.push(e.message); else if (e.code === 'clave') $('answer').textContent = e.message; console.warn(e.message); }
   if (driveReady(cal)) {
     try {
-      const { got, empty } = await driveSync(cal);
+      const { got, empty, ...info } = await driveSync(cal);
+      driveInfo = info;
       if (!laptop) { if (got.includes('bici.csv')) reloadLogbook('bikes'); if (got.includes('inmersiones.json')) reloadLogbook('dives'); }
-      said.push(laptop ? 'Todo está listo para tus otros aparatos.' : got.length ? 'He recibido los datos nuevos del portátil.' : empty ? 'El portátil todavía no ha compartido nada.' : 'Este teléfono ya está al día.');
+      const where = info.account ? ` en el Drive de ${info.account}` : ' en Drive';
+      said.push(laptop ? (info.names.length ? `Todo está listo para tus otros aparatos: ${info.names.join(' e ')}${where}.` : `No he conseguido guardar nada${where}.`) : got.length ? 'He recibido los datos nuevos del portátil.' : empty ? `No hay nada${where}. Mira en el portátil si usa esa misma cuenta.` : 'Este teléfono ya está al día.');
     } catch (e) { if (force) { if (e instanceof AuthNeeded) throw e; said.push(e.message); } console.warn(e.message); }
   } else if (force) {
     if (driveOn()) { if (cal) throw new AuthNeeded(); } else if (!laptop) said.push('Para recibir los datos del portátil, activa «Compartir por mi Google Drive» en Ajustes, «Bici, buceo y móvil».');
@@ -717,6 +768,7 @@ async function showSync() {
   $('driveWhat').textContent = laptop ? 'Deja tus rutas y tus inmersiones en una carpeta oculta de tu Google Drive, para que lleguen al teléfono. Oaky no puede ver el resto de tu Drive.' : 'Recoge las rutas y las inmersiones que el portátil deja en una carpeta oculta de tu Google Drive. Oaky no puede ver el resto de tu Drive.';
   const at = localStorage.getItem('drive_hora');
   $('driveState').textContent = !driveOn() ? '' : !driveReady(cal) ? 'Falta pulsar Conectar y aceptar el permiso de Drive.' : at ? 'Última vez: ' + clock(at) + '.' : '';
+  if (driveOn() && driveInfo) $('driveState').textContent += ` Cuenta: ${driveInfo.account || 'desconocida'}. Proyecto: ${driveInfo.project}. En Drive hay: ${driveInfo.names.join(' e ') || 'nada'}.`;
   if (!laptop || demo) return;
   try {
     const s = await garminStatus();
@@ -794,7 +846,7 @@ $('bike').onclick = () => openLogbook('bikes');
 $('mic').onclick = ev => { if (!ev.detail || !oaky.arrastrado()) listen(); };
 $('form').onsubmit = ev => { ev.preventDefault(); $('text').blur(); if (rec) rec.cancel(); handle($('text').value); };
 $('yes').onclick = confirmPending;
-$('no').onclick = () => { if (rec) rec.cancel(); reset(); say('De acuerdo, no hago nada.'); };
+$('no').onclick = () => { if (rec) rec.cancel(); if (pending) misheard(pending.phrase, pending.message); reset(); say('De acuerdo, no hago nada.'); };
 $('speak').checked = localStorage.getItem('speak') !== 'no';
 $('speak').onchange = () => { localStorage.setItem('speak', $('speak').checked ? 'si' : 'no'); quiet(); };
 $('hush').checked = localStorage.getItem('hush') !== 'no';
