@@ -28,7 +28,10 @@
 <header>
   <div id="corner">
     <span id="status"></span>
-    <button id="wing" aria-label="Viento para wing"><img src="wing-192.png" alt="" width="64" height="64"><span>Viento</span></button>
+    <div class="apps">
+      <button id="wing" class="app" aria-label="Viento para wing"><img src="wing-192.png" alt="" width="64" height="64"><span>Viento</span></button>
+      <button id="dive" class="app" aria-label="Mis inmersiones"><img src="buceo-192.png" alt="" width="64" height="64"><span>Buceo</span></button>
+    </div>
   </div>
   <div id="tools">
   <button id="connect" hidden>Conectar</button>
@@ -60,6 +63,11 @@
   <div class="windBar"><div id="windDays"></div><label>Tu peso <input id="weight" type="number" inputmode="numeric" min="35" max="130"> kg</label></div>
   <div id="windList"></div>
   <p class="note">Mediana de cuatro modelos (ECMWF, ICON, GFS y ARPEGE). Datos de <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. Es una previsión: antes de entrar al agua, mira una estación real y el estado de la playa.</p>
+</dialog>
+
+<dialog id="dives" aria-label="Mis inmersiones">
+  <div class="divesHead"><button id="divesClose">Cerrar</button></div>
+  <iframe id="divesPage" title="Mis inmersiones"></iframe>
 </dialog>
 
 <dialog id="settings">

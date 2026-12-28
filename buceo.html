@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mis inmersiones</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#eaf3f7, #071a29);
+  --card: light-dark(#ffffff, #0d2538);
+  --text: light-dark(#0b2a40, #e3f0f7);
+  --soft: light-dark(#4b6b80, #93b2c5);
+  --line: light-dark(#cfe0e9, #1d3e56);
+  --accent: light-dark(#0b6596, #58b9e4);
+  --on: light-dark(#ffffff, #06202f);
+  --tint: light-dark(#dcecf4, #12334a);
+  --num: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 "Segoe UI", system-ui, sans-serif; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+
+/* Cabecera: el agua, de la superficie al fondo */
+.sea { background: linear-gradient(#2f9fc4, #1576a3 22%, #0b4d78 58%, #062b49); color: #fff; }
+.top { display: flex; align-items: baseline; gap: 14px; padding-top: 22px; }
+h1 { margin: 0; font-size: 28px; font-weight: 650; letter-spacing: -.01em; }
+#span { color: #d8eef8; }
+.stats { display: grid; grid-template-columns: repeat(6, 1fr); margin: 18px 0 0; }
+.stat { min-width: 0; padding: 0 14px; border: 0; border-left: 1px solid #ffffff40; display: grid; align-content: start; justify-items: start; background: none; color: #fff; text-align: left; }
+.stat:first-child { padding-left: 0; border: 0; }
+button.stat:hover b { text-decoration: underline; text-underline-offset: 5px; }
+.stat b { display: block; font: 600 30px/1.1 var(--num); white-space: nowrap; }
+.stat b small { font-size: 17px; font-weight: 400; }
+.stat span { font-size: 14px; color: #d8eef8; }
+.scroll { position: relative; overflow-x: auto; margin-top: 14px; padding-bottom: 10px; scrollbar-color: #ffffff60 transparent; }
+#profile { display: block; }
+#profile text { fill: #e6f4fa; font: 13px var(--num); }
+#profile .axis text { paint-order: stroke; stroke: #0e5c88; stroke-width: 5px; stroke-linejoin: round; }
+#profile .grid { stroke: #ffffff26; }
+#profile .year { stroke: #ffffff40; stroke-dasharray: 2 4; }
+#profile .d { cursor: pointer; }
+#profile .d line { stroke: #bfe6f5; stroke-width: 2; }
+#profile .d circle { fill: #fff; stroke: #0b4d78; stroke-width: 2; }
+#profile .d:hover line, #profile .d.on line { stroke: #ffd166; }
+#profile .d:hover circle, #profile .d.on circle { fill: #ffd166; }
+#tip { position: fixed; z-index: 5; max-width: 260px; padding: 8px 12px; border-radius: 8px; background: #04192b; color: #fff; font-size: 14px; pointer-events: none; box-shadow: 0 4px 16px #0006; }
+
+/* Mandos */
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px 0 12px; }
+.views { display: flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); }
+.views button { padding: 8px 15px; border: 0; border-right: 1px solid var(--line); background: none; }
+.views button:last-child { border: 0; }
+.views button[aria-pressed=true] { background: var(--accent); color: var(--on); }
+input, select, .btn { padding: 8px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); }
+.btn:hover { border-color: var(--accent); }
+.btn[aria-expanded=true] { border-color: var(--accent); background: var(--tint); }
+#q { flex: 1; min-width: 170px; }
+.sort { display: flex; gap: 6px; align-items: center; }
+.filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.filters label { display: grid; gap: 4px; min-width: 0; color: var(--soft); font-size: 14px; }
+.filters select, .filters input { width: 100%; min-width: 0; color: var(--text); font-size: 16px; }
+.pair { display: flex; align-items: center; gap: 6px; }
+.active { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; color: var(--soft); }
+.pill { padding: 3px 11px; border: 1px solid var(--accent); border-radius: 99px; background: var(--tint); color: var(--text); font-size: 14px; }
+
+/* Lista */
+.tableBox { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+table { width: 100%; border-collapse: collapse; }
+th { padding: 0; border-bottom: 2px solid var(--line); text-align: left; font-weight: 600; font-size: 14px; white-space: nowrap; }
+th button { width: 100%; padding: 10px 12px; border: 0; background: none; text-align: inherit; font-weight: inherit; color: var(--soft); }
+th button:hover, th[aria-sort] button { color: var(--accent); }
+td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+tr:last-child td { border: 0; }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--tint); }
+.r { text-align: right; font-family: var(--num); white-space: nowrap; }
+.muted { color: var(--soft); font-size: 14px; }
+.link { padding: 0; border: 0; background: none; text-align: left; font-weight: 600; }
+.gauge { display: inline-block; width: 54px; height: 6px; margin-right: 8px; border-radius: 3px; background: var(--tint); vertical-align: middle; }
+.gauge i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+
+/* Tarjetas */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.card { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); text-align: left; }
+.card:hover { border-color: var(--accent); }
+.card strong { overflow-wrap: anywhere; }
+.card .deep { grid-row: span 3; align-self: start; font: 600 28px/1 var(--num); color: var(--accent); }
+.card .deep small { font-size: 15px; }
+.card .facts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-family: var(--num); }
+
+/* Grupos */
+.group { margin-bottom: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.group > summary { display: grid; grid-template-columns: minmax(120px, 210px) 1fr auto; gap: 14px; align-items: center; padding: 13px 16px; cursor: pointer; list-style: none; }
+.group > summary::-webkit-details-marker { display: none; }
+.group > summary b { overflow-wrap: anywhere; }
+.track { height: 12px; }
+.track i { display: block; height: 100%; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--accent); }
+.group .sum { color: var(--soft); font-family: var(--num); text-align: right; }
+.group .tableBox { border-width: 1px 0 0; border-radius: 0 0 12px 12px; }
+
+/* Gráfico */
+.plot { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.axes { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-bottom: 8px; }
+#scatter { display: block; width: 100%; }
+#scatter text { fill: var(--soft); font: 13px var(--num); }
+#scatter .grid { stroke: var(--line); }
+#scatter circle { fill: var(--accent); fill-opacity: .78; stroke: var(--card); stroke-width: 2; cursor: pointer; }
+#scatter circle:hover { fill-opacity: 1; r: 9; }
+
+/* Ficha */
+dialog { width: min(720px, calc(100% - 20px)); max-height: calc(100% - 20px); padding: 0; border: 0; border-radius: 16px; background: var(--card); color: var(--text); }
+dialog::backdrop { background: #021423b3; }
+.head { padding: 20px 22px; background: linear-gradient(#1b83ae, #0a4169); color: #fff; }
+.head .nav { display: flex; gap: 8px; margin-bottom: 14px; }
+.head .nav button { white-space: nowrap; padding: 5px 12px; border: 1px solid #ffffff66; border-radius: 8px; background: none; color: #fff; }
+.head .nav button:disabled { opacity: .4; cursor: default; }
+.head .nav button:last-child { margin-left: auto; }
+.head h2 { margin: 0; font-size: 23px; }
+.head p { margin: 3px 0 0; color: #d8eef8; }
+.big { display: flex; flex-wrap: wrap; gap: 8px 30px; margin-top: 14px; }
+.big b { display: block; font: 600 27px/1.1 var(--num); }
+.big span { color: #d8eef8; font-size: 14px; }
+.body { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 30px; padding: 20px 22px 24px; }
+.body h3 { margin: 0 0 6px; font-size: 16px; color: var(--accent); }
+.body dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 0; }
+.body dt { color: var(--soft); }
+.body dd { margin: 0; text-align: right; }
+.note { grid-column: 1 / -1; margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--tint); white-space: pre-line; }
+#file { max-width: 100%; }
+.empty { padding: 40px 20px; border: 1px dashed var(--line); border-radius: 12px; text-align: center; color: var(--soft); }
+footer { padding: 18px 0 40px; color: var(--soft); font-size: 14px; }
+
+@media (max-width: 760px) {
+  .wrap { padding: 0 14px; }
+  .top { display: block; }
+  h1 { font-size: 24px; }
+  .stats { grid-template-columns: repeat(3, 1fr); row-gap: 14px; }
+  .stat { padding: 0 10px; }
+  .stat:nth-child(3n+1) { padding-left: 0; border: 0; }
+  .stat b { font-size: 21px; }
+  .stat b small { font-size: 13px; }
+  .views { width: 100%; }
+  .views button { flex: 1; min-width: 0; padding: 9px 2px; }
+  .sort { flex: 1; min-width: 0; }
+  .sort select { flex: 1; min-width: 0; }
+  .filters { grid-template-columns: 1fr 1fr; }
+  .wide { display: none; }
+  .gauge { display: none; }
+  td, th button { padding-inline: 7px; }
+  td .link, td .muted { overflow-wrap: anywhere; }
+  .group > summary { grid-template-columns: 1fr auto; gap: 6px 10px; }
+  .track { grid-column: 1 / -1; grid-row: 2; height: 8px; }
+  .body { grid-template-columns: 1fr; }
+}
+@media print { .bar, .filters, .active { display: none !important; } }
+</style>
+</head>
+<body>
+<div class="sea">
+  <div class="wrap">
+    <div class="top"><h1>Mis inmersiones</h1><span id="span"></span></div>
+    <div class="stats" id="stats" aria-live="polite"></div>
+    <div class="scroll" id="profileBox"><svg id="profile" aria-hidden="true"></svg></div>
+  </div>
+</div>
+<main class="wrap">
+  <div id="app">
+    <div class="bar">
+      <div class="views" id="views" role="group" aria-label="Forma de verlas">
+        <button data-v="list">Lista</button><button data-v="cards">Tarjetas</button><button data-v="groups">Grupos</button><button data-v="plot">Gráfico</button>
+      </div>
+      <input id="q" type="search" placeholder="Buscar: pulpo, pecio, barco…" aria-label="Buscar">
+      <button class="btn" id="toggle" aria-expanded="false" aria-controls="filters">Filtros</button>
+      <div class="sort"><select id="sort" aria-label="Ordenar por"></select><button class="btn" id="dir"></button></div>
+    </div>
+    <div class="filters" id="filters" hidden></div>
+    <div class="active" id="active"></div>
+    <div id="view"></div>
+  </div>
+  <div class="empty" id="import" hidden>
+    <p>Elige tu archivo <b>inmersiones.json</b>. Se guarda solo en este aparato: no se envía a ningún sitio.</p>
+    <input type="file" id="file" aria-label="Archivo de inmersiones">
+    <button class="btn" id="keep" hidden>Volver sin cambiar</button>
+    <p id="importError" role="alert"></p>
+  </div>
+  <footer>Datos copiados de tu logbook de PADI. El consumo se calcula en superficie usando la profundidad máxima, así que es orientativo. <button class="btn" id="change" hidden>Cargar otro archivo</button></footer>
+</main>
+<div id="tip" hidden></div>
+<dialog id="sheet" aria-labelledby="sheetTitle"></dialog>
+
+<script type="application/json" id="datos"></script>
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null)); return e; };
+const svg = (tag, at, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in at) e.setAttribute(k, at[k]); if (text != null) e.textContent = text; return e; };
+const plain = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const nf = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
+const day = (iso, o = { day: 'numeric', month: 'short', year: 'numeric' }) => new Intl.DateTimeFormat('es-ES', o).format(new Date(iso + 'T12:00'));
+const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+const RATE = { Mala: 1, Media: 2, Buena: 3, 'Increíble': 4 };
+
+// ---------- Datos ----------
+let all = [];
+function prepare(list) {
+  return list.map(d => {
+    const used = d.start != null && d.end != null ? d.start - d.end : null;
+    return { ...d, used, year: d.date.slice(0, 4), rate: RATE[d.feel] ?? null, type: d.kind === 'training' ? 'Curso (verificada)' : 'Recreativa',
+      // Litros por minuto en superficie, con la profundidad máxima.
+      sac: used && d.cylL && d.time ? used * d.cylL / d.time / (1 + d.depth / 10) : null,
+      text: plain([d.title, d.site, d.zone, d.country, d.center, d.buddy, d.note, d.course, d.suit, d.date, day(d.date, { month: 'long' })].join(' ')) };
+  });
+}
+const NUMS = {
+  depth: ['Profundidad', 'm'], time: ['Duración', 'min'], bottom: ['Temperatura del fondo', '°C'], surface: ['Temperatura en superficie', '°C'], air: ['Temperatura del aire', '°C'],
+  visM: ['Visibilidad', 'm'], used: ['Aire gastado', 'bar'], sac: ['Consumo', 'L/min'], weight: ['Lastre', 'kg'],
+};
+const SORTS = { n: 'Fecha', title: 'Nombre', zone: 'Zona', ...Object.fromEntries(Object.entries(NUMS).map(([k, v]) => [k, v[0]])), rate: 'Valoración' };
+const GROUPS = { year: 'Año', zone: 'Zona', country: 'País', place: 'Punto de buceo', centerName: 'Centro de buceo', buddies: 'Compañero', suit: 'Traje', entry: 'Entrada', feel: 'Valoración', type: 'Tipo' };
+const PICKS = ['year', 'zone', 'country', 'buddies', 'centerName', 'entry', 'suit', 'feel', 'type'];
+const RANGES = ['depth', 'time', 'bottom'];
+const val = (d, k, dash = '–') => (d[k] == null ? dash : `${nf.format(d[k])} ${NUMS[k][1]}`);
+
+// ---------- Estado ----------
+const S = { view: 'list', sort: 'n', dir: -1, q: '', group: 'zone', x: 'depth', y: 'time', f: {} };
+try { Object.assign(S, JSON.parse(store.get('buceo_vista') || '{}'), { q: '', f: {} }); } catch {}
+const save = () => store.set('buceo_vista', JSON.stringify({ view: S.view, sort: S.sort, dir: S.dir, group: S.group, x: S.x, y: S.y }));
+let shown = [];
+function filter() {
+  const words = plain(S.q).split(/\s+/).filter(Boolean);
+  shown = all.filter(d => words.every(w => d.text.includes(w)) && Object.entries(S.f).every(([k, v]) => {
+    if (Array.isArray(v)) return d[k] != null && (v[0] == null || d[k] >= v[0]) && (v[1] == null || d[k] <= v[1]);
+    return Array.isArray(d[k]) ? d[k].includes(v) : d[k] === v;
+  }));
+  // Lo que no tiene dato va siempre al final.
+  shown.sort((a, b) => {
+    const x = a[S.sort], y = b[S.sort];
+    if (x == null || y == null) return (x == null) - (y == null) || b.n - a.n;
+    return (typeof x === 'string' ? x.localeCompare(y, 'es') : x - y) * S.dir || b.n - a.n;
+  });
+}
+
+// ---------- Cabecera ----------
+const best = (k, s = 1) => shown.filter(d => d[k] != null).sort((a, b) => (b[k] - a[k]) * s)[0];
+function drawStats() {
+  const min = shown.reduce((t, d) => t + d.time, 0), sac = shown.filter(d => d.sac != null);
+  const deep = best('depth'), long = best('time'), cold = best('bottom', -1);
+  const stat = (n, unit, label, d) => { const e = el(d ? 'button' : 'div', 'stat', el('b', '', n, unit ? el('small', '', ' ' + unit) : null), el('span', '', label)); if (d) e.onclick = () => open(d); return e; };
+  $('stats').replaceChildren(
+    stat(String(shown.length), '', shown.length === 1 ? 'inmersión' : 'inmersiones'), stat(`${Math.floor(min / 60)} h ${min % 60}`, 'min', 'bajo el agua'),
+    stat(deep ? nf.format(deep.depth) : '–', deep && 'm', 'la más profunda', deep), stat(long ? nf.format(long.time) : '–', long && 'min', 'la más larga', long),
+    stat(cold ? nf.format(cold.bottom) : '–', cold && '°C', 'el agua más fría', cold),
+    stat(sac.length ? nf.format(sac.reduce((t, d) => t + d.sac, 0) / sac.length) : '–', sac.length && 'L/min', 'consumo medio'));
+  const dates = shown.map(d => d.date).sort();
+  $('span').textContent = !dates.length ? '' : dates[0] === dates.at(-1) ? day(dates[0]) : `De ${day(dates[0], { month: 'long', year: 'numeric' })} a ${day(dates.at(-1), { month: 'long', year: 'numeric' })}`;
+}
+// Cada inmersión cuelga de la superficie hasta su profundidad máxima, por orden de fecha.
+function drawProfile() {
+  const list = [...shown].sort((a, b) => a.n - b.n), box = $('profileBox'), left = 40, top = 26, H = 170, s = $('profile');
+  const step = list.length ? Math.max(15, Math.min(46, (box.clientWidth - left - 12) / list.length)) : 0;
+  const W = Math.max(box.clientWidth, left + 12 + step * list.length), max = Math.max(10, Math.ceil(Math.max(0, ...list.map(d => d.depth)) / 5) * 5), y = m => top + m / max * H;
+  s.setAttribute('width', W); s.setAttribute('height', top + H + 12); s.replaceChildren();
+  for (let m = 0; m <= max; m += max > 15 ? 10 : 5) s.append(svg('line', { class: 'grid', x1: left, x2: W, y1: y(m), y2: y(m) }));
+  const axis = svg('g', { class: 'axis' });
+  let year = '', lastX = -99;
+  list.forEach((d, i) => {
+    const x = left + 6 + step * (i + .5);
+    if (d.year !== year) {
+      year = d.year;
+      const at = x - step / 2;
+      s.append(svg('line', { class: 'year', x1: at, x2: at, y1: 6, y2: top + H }));
+      if (at - lastX > 34) { s.append(svg('text', { x: at + 5, y: 16 }, year)); lastX = at; }
+    }
+    const g = svg('g', { class: 'd', 'data-id': d.id });
+    g.append(svg('rect', { x: x - step / 2, y: top, width: step, height: H + 10, fill: 'transparent' }), svg('line', { x1: x, x2: x, y1: top, y2: y(d.depth) - 5 }), svg('circle', { cx: x, cy: y(d.depth), r: 5 }));
+    hover(g, d); s.append(g);
+  });
+  // Las marcas de profundidad se quedan quietas al deslizar.
+  for (let m = 0; m <= max; m += max > 15 ? 10 : 5) axis.append(svg('text', { x: left - 8, y: y(m) + 4, 'text-anchor': 'end' }, m + ' m'));
+  s.append(axis);
+  box.onscroll = () => axis.setAttribute('transform', `translate(${box.scrollLeft} 0)`);
+  box.scrollLeft = W;
+  box.onscroll();
+}
+function hover(node, d, extra) {
+  const tip = $('tip');
+  node.addEventListener('pointermove', ev => {
+    if (ev.pointerType === 'touch') return;
+    tip.replaceChildren(el('b', '', d.title), el('div', '', `${day(d.date)} · ${d.zone}`), el('div', '', extra || `${val(d, 'depth')} · ${val(d, 'time')}`));
+    tip.hidden = false;
+    tip.style.left = Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
+    tip.style.top = (ev.clientY + 18 + tip.offsetHeight > innerHeight ? ev.clientY - tip.offsetHeight - 12 : ev.clientY + 18) + 'px';
+  });
+  node.addEventListener('pointerleave', () => { tip.hidden = true; });
+  node.addEventListener('click', () => { tip.hidden = true; open(d); });
+}
+
+// ---------- Vistas ----------
+const COLS = [['n', 'Fecha'], ['title', 'Inmersión'], ['zone', 'Zona', 'wide'], ['depth', 'Prof.', 'r'], ['time', 'Tiempo', 'r'], ['bottom', 'Fondo', 'r wide'], ['visM', 'Visib.', 'r wide'], ['used', 'Aire', 'r wide'], ['sac', 'Consumo', 'r wide'], ['rate', 'Valoración', 'wide']];
+function table(list) {
+  const head = el('tr'), body = el('tbody'), max = Math.max(...all.map(d => d.depth));
+  for (const [k, label, cls] of COLS) {
+    const b = el('button', '', label + (S.sort === k ? (S.dir > 0 ? ' ↑' : ' ↓') : '')), th = el('th', cls || '', b);
+    if (S.sort === k) th.setAttribute('aria-sort', S.dir > 0 ? 'ascending' : 'descending');
+    b.onclick = () => { if (S.sort === k) S.dir *= -1; else { S.sort = k; S.dir = /^(title|zone)$/.test(k) ? 1 : -1; } draw(); };
+    head.append(th);
+  }
+  for (const d of list) {
+    const name = el('button', 'link', d.title), fill = el('i'), row = el('tr');
+    fill.style.width = d.depth / max * 100 + '%';
+    row.append(el('td', '', day(d.date, { day: 'numeric', month: 'short', year: '2-digit' })), el('td', '', name, el('div', 'muted', d.place)), el('td', 'wide', d.zone),
+      el('td', 'r', el('span', 'gauge', fill), val(d, 'depth')), el('td', 'r', val(d, 'time')), ...['bottom', 'visM', 'used', 'sac'].map(k => el('td', 'r wide', val(d, k))), el('td', 'wide', d.feel || '–'));
+    row.onclick = () => open(d);
+    body.append(row);
+  }
+  return el('div', 'tableBox', el('table', '', el('thead', '', head), body));
+}
+const VIEWS = {
+  list: () => [table(shown)],
+  cards: () => [el('div', 'cards', ...shown.map(d => {
+    const c = el('button', 'card', el('strong', '', d.title), el('span', 'deep', nf.format(d.depth), el('small', '', ' m')), el('span', 'muted', `${d.place}, ${d.zone}`), el('span', 'muted', day(d.date)),
+      el('span', 'facts', ...[val(d, 'time'), d.bottom != null ? `Fondo ${val(d, 'bottom')}` : null, d.used != null ? `Aire ${val(d, 'used')}` : null, d.feel || null].filter(Boolean).map(t => el('span', '', t))));
+    c.onclick = () => open(d);
+    return c;
+  }))],
+  groups: () => {
+    const map = new Map();
+    for (const d of shown) for (const k of [d[S.group]].flat().filter(Boolean).concat([d[S.group]].flat().some(Boolean) ? [] : ['Sin dato'])) map.set(k, [...(map.get(k) || []), d]);
+    const groups = [...map].sort(S.group === 'year' ? (a, b) => b[0].localeCompare(a[0]) : (a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0], 'es')), top = Math.max(...groups.map(g => g[1].length));
+    return [select('Agrupar por', GROUPS, 'group'), ...groups.map(([name, list]) => {
+      const fill = el('i'), min = list.reduce((t, d) => t + d.time, 0), g = el('details', 'group');
+      fill.style.width = list.length / top * 100 + '%';
+      g.append(el('summary', '', el('b', '', name), el('div', 'track', fill), el('span', 'sum', `${list.length} · ${Math.floor(min / 60)} h ${min % 60} min · máx. ${nf.format(Math.max(...list.map(d => d.depth)))} m`)));
+      g.addEventListener('toggle', () => { if (g.open && !g.querySelector('table')) g.append(table(list)); });
+      return g;
+    })];
+  },
+  plot: () => {
+    const names = Object.fromEntries(Object.entries(NUMS).map(([k, v]) => [k, v[0]])), s = svg('svg', { id: 'scatter', role: 'img', 'aria-label': `${names[S.y]} según ${names[S.x]}` }), box = el('div', 'plot', el('div', 'axes', select('Horizontal', names, 'x'), select('Vertical', names, 'y')), s);
+    const list = shown.filter(d => d[S.x] != null && d[S.y] != null), miss = shown.length - list.length;
+    if (miss) box.append(el('p', 'muted', `${miss} ${miss === 1 ? 'inmersión no aparece porque le falta' : 'inmersiones no aparecen porque les falta'} alguno de estos datos.`));
+    requestAnimationFrame(() => {
+      const W = s.clientWidth, H = Math.max(280, Math.min(460, W * .55)), L = 46, B = 44, T = 26;
+      s.setAttribute('viewBox', `0 0 ${W} ${H}`); s.setAttribute('height', H);
+      const scale = k => { const v = list.map(d => d[k]), lo = Math.min(...v), hi = Math.max(...v), raw = (hi - lo || 1) / 5, p = 10 ** Math.floor(Math.log10(raw)), st = [1, 2, 5, 10].find(m => m * p >= raw) * p; return { lo: Math.floor(lo / st) * st, hi: Math.ceil((hi + st * .01) / st) * st, st }; };
+      if (!list.length) return;
+      const X = scale(S.x), Y = scale(S.y), px = v => L + (v - X.lo) / (X.hi - X.lo) * (W - L - 14), py = v => H - B - (v - Y.lo) / (Y.hi - Y.lo) * (H - B - T);
+      for (let v = X.lo; v <= X.hi + 1e-9; v += X.st) s.append(svg('text', { x: px(v), y: H - B + 18, 'text-anchor': 'middle' }, nf.format(v)));
+      for (let v = Y.lo; v <= Y.hi + 1e-9; v += Y.st) s.append(svg('line', { class: 'grid', x1: L, x2: W - 14, y1: py(v), y2: py(v) }), svg('text', { x: L - 8, y: py(v) + 4, 'text-anchor': 'end' }, nf.format(v)));
+      s.append(svg('text', { x: W - 14, y: H - 6, 'text-anchor': 'end' }, `${names[S.x]} (${NUMS[S.x][1]}) →`), svg('text', { x: 4, y: 13 }, `↑ ${names[S.y]} (${NUMS[S.y][1]})`));
+      for (const d of list) { const c = svg('circle', { cx: px(d[S.x]), cy: py(d[S.y]), r: 7 }); hover(c, d, `${names[S.x]}: ${val(d, S.x)} · ${names[S.y]}: ${val(d, S.y)}`); s.append(c); }
+    });
+    return [box];
+  },
+};
+function select(label, options, key) {
+  const s = el('select', '', ...Object.entries(options).map(([k, t]) => new Option(t, k, false, S[key] === k)));
+  s.onchange = () => { S[key] = s.value; draw(); };
+  const l = el('label', 'muted', label + ' ', s);
+  if (key === 'group') { l.style.display = 'block'; l.style.marginBottom = '12px'; }
+  return l;
+}
+
+// ---------- Filtros ----------
+function buildFilters() {
+  $('filters').replaceChildren(...PICKS.map(k => {
+    const count = new Map();
+    for (const d of all) for (const v of [d[k]].flat()) if (v) count.set(v, (count.get(v) || 0) + 1);
+    const s = el('select', '', new Option('Todos', ''), ...[...count].sort(k === 'year' ? (a, b) => b[0].localeCompare(a[0]) : (a, b) => a[0].localeCompare(b[0], 'es')).map(([v, n]) => new Option(`${v} (${n})`, v)));
+    s.dataset.k = k;
+    s.onchange = () => { if (s.value) S.f[k] = s.value; else delete S.f[k]; draw(); };
+    return el('label', '', GROUPS[k], s);
+  }), ...RANGES.map(k => {
+    const inputs = ['Mín.', 'Máx.'].map((p, i) => {
+      const x = el('input'); x.type = 'number'; x.placeholder = p; x.step = 'any'; x.dataset.k = k; x.setAttribute('aria-label', `${NUMS[k][0]}, ${i ? 'máximo' : 'mínimo'}`);
+      x.oninput = () => { const v = inputs.map(e => (e.value === '' ? null : Number(e.value))); if (v.every(e => e == null)) delete S.f[k]; else S.f[k] = v; draw(); };
+      return x;
+    });
+    return el('label', '', `${NUMS[k][0]} (${NUMS[k][1]})`, el('span', 'pair', ...inputs));
+  }));
+}
+function clear(k) {
+  if (k) delete S.f[k]; else { S.f = {}; S.q = $('q').value = ''; }
+  for (const e of $('filters').querySelectorAll('[data-k]')) if (!k || e.dataset.k === k) e.value = '';
+  draw();
+}
+function drawActive() {
+  const items = Object.entries(S.f).map(([k, v]) => {
+    const text = Array.isArray(v) ? `${NUMS[k][0]}: ${v[0] == null ? `hasta ${v[1]}` : v[1] == null ? `desde ${v[0]}` : `${v[0]}–${v[1]}`} ${NUMS[k][1]}` : `${GROUPS[k]}: ${v}`;
+    const b = el('button', 'pill', text + ' ✕'); b.setAttribute('aria-label', 'Quitar filtro ' + text); b.onclick = () => clear(k); return b;
+  });
+  const reset = el('button', 'btn', 'Quitar todo'); reset.onclick = () => clear();
+  $('active').replaceChildren(...(items.length || S.q ? [`${shown.length} de ${all.length}`, ...items, reset] : []));
+  $('active').hidden = !items.length && !S.q;
+  $('toggle').textContent = items.length ? `Filtros (${items.length})` : 'Filtros';
+}
+
+// ---------- Ficha ----------
+function open(d) {
+  const i = shown.indexOf(d), sheet = $('sheet');
+  const go = (label, j) => { const b = el('button', '', label); b.disabled = !shown[j]; b.onclick = () => open(shown[j]); return b; };
+  const close = el('button', '', 'Cerrar'); close.onclick = () => sheet.close();
+  const h = el('h2', '', d.title); h.id = 'sheetTitle';
+  const block = (name, rows) => { const r = rows.filter(x => x[1] && x[1] !== '–'); return r.length ? el('section', '', el('h3', '', name), el('dl', '', ...r.flatMap(([a, b]) => [el('dt', '', a), el('dd', '', b)]))) : null; };
+  const big = (n, t) => el('div', '', el('b', '', n), el('span', '', t));
+  sheet.replaceChildren(
+    el('div', 'head', el('div', 'nav', go('← Anterior', i - 1), go('Siguiente →', i + 1), close), h, el('p', '', `${day(d.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · ${d.site}`),
+      el('div', 'big', big(val(d, 'depth'), 'profundidad máxima'), big(val(d, 'time'), 'duración'), d.bottom != null ? big(val(d, 'bottom'), 'en el fondo') : null, big('Nº ' + d.n, 'en tu logbook'))),
+    el('div', 'body', d.note ? el('p', 'note', d.note) : null,
+      block('Inmersión', [['Zona', [d.zone, d.country].filter((x, n, l) => x && l.indexOf(x) === n).join(', ')], ['Entrada', d.entry], ['Con', d.buddy], ['Centro', d.center], ['Tipo', d.type], ['Curso', d.course], ['Valoración', d.feel]]),
+      block('Condiciones', [['Tiempo', d.weather], ['Temperatura del aire', val(d, 'air')], ['Superficie', val(d, 'surface')], ['Fondo', val(d, 'bottom')], ['Visibilidad', [d.vis, d.visM != null ? val(d, 'visM') : ''].filter(Boolean).join(', ')], ['Olas', d.waves], ['Corriente', d.current], ['Mar de fondo', d.surge], ['Agua', d.water]]),
+      block('Equipo', [['Traje', d.suit], ['Lastre', d.weight != null ? val(d, 'weight') + (d.weightFeel ? ` (${d.weightFeel.toLowerCase()})` : '') : ''], ['Extras', d.gear.join(', ')], ['Botella', [d.cyl, d.cylL ? `${nf.format(d.cylL)} L` : ''].filter(Boolean).join(', ')]]),
+      block('Aire', [['Mezcla', d.gas + (d.o2 ? ` (${d.o2} % O₂)` : '')], ['Al empezar', d.start != null ? `${d.start} bar` : ''], ['Al terminar', d.end != null ? `${d.end} bar` : ''], ['Gastado', val(d, 'used')], ['Consumo', val(d, 'sac')]])));
+  document.querySelectorAll('#profile .d').forEach(g => g.classList.toggle('on', g.dataset.id === d.id));
+  if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = 0;
+}
+$('sheet').onclick = ev => { if (ev.target === $('sheet')) $('sheet').close(); };
+$('sheet').onclose = () => document.querySelectorAll('#profile .on').forEach(g => g.classList.remove('on'));
+
+// ---------- Arranque ----------
+function draw() {
+  filter(); save(); drawStats(); drawProfile(); drawActive();
+  for (const b of $('views').children) b.setAttribute('aria-pressed', b.dataset.v === S.view);
+  $('sort').value = S.sort;
+  $('dir').textContent = S.dir > 0 ? '↑' : '↓';
+  $('dir').setAttribute('aria-label', S.dir > 0 ? 'Orden ascendente; cambiar' : 'Orden descendente; cambiar');
+  document.querySelector('.sort').hidden = S.view === 'plot';
+  $('view').replaceChildren(...(shown.length ? VIEWS[S.view]() : [el('div', 'empty', 'Ninguna inmersión cumple estos filtros. Quita alguno para ver más.')]));
+}
+function start(list) {
+  all = prepare(list);
+  $('import').hidden = true; $('app').hidden = false; $('profileBox').hidden = false;
+  buildFilters(); draw();
+}
+$('sort').append(...Object.entries(SORTS).map(([k, t]) => new Option('Ordenar por ' + t.toLowerCase(), k)));
+$('sort').onchange = () => { S.sort = $('sort').value; S.dir = /^(title|zone)$/.test(S.sort) ? 1 : -1; draw(); };
+$('dir').onclick = () => { S.dir *= -1; draw(); };
+$('q').oninput = () => { S.q = $('q').value; draw(); };
+$('views').onclick = ev => { const v = ev.target.dataset.v; if (v) { S.view = v; draw(); } };
+$('toggle').onclick = () => { const f = $('filters'); f.hidden = !f.hidden; $('toggle').setAttribute('aria-expanded', !f.hidden); };
+let wide = innerWidth;
+addEventListener('resize', () => { if (innerWidth !== wide && all.length) { wide = innerWidth; drawProfile(); if (S.view === 'plot') draw(); } });
+const valid = l => Array.isArray(l) && l.length && l.every(d => d && d.id && /^\d{4}-\d\d-\d\d$/.test(d.date) && typeof d.depth === 'number' && Array.isArray(d.buddies) && Array.isArray(d.gear));
+$('file').onchange = async () => {
+  try { const l = JSON.parse(await $('file').files[0].text()); if (!valid(l)) throw 0; store.set('inmersiones', JSON.stringify(l)); start(l); $('change').hidden = false; } catch { $('importError').textContent = 'Ese archivo no es el de tus inmersiones.'; }
+};
+const ask = again => { $('app').hidden = $('profileBox').hidden = true; $('import').hidden = false; $('keep').hidden = !again; };
+$('change').onclick = () => { ask(true); scrollTo(0, 0); };
+$('keep').onclick = () => { $('import').hidden = true; $('app').hidden = $('profileBox').hidden = false; draw(); };
+(async () => {
+  const read = t => { try { const l = JSON.parse(t); return valid(l) ? l : null; } catch { return null; } };
+  let list = read($('datos').textContent);
+  // En el portátil las entrega el programa de Oaky; en el teléfono se carga el archivo una vez.
+  if (!list && location.hostname === 'localhost') list = await fetch('/inmersiones.json').then(r => (r.ok ? r.text() : ''), () => '').then(read);
+  if (!list) { list = read(store.get('inmersiones')); $('change').hidden = !list; }
+  if (list) start(list); else ask(false);
+})();
+})();
+</script>
+</body>
+</html>
