@@ -3,6 +3,7 @@
 // Teléfono: las recoge de esa carpeta. Oaky no puede ver ningún otro archivo de Drive.
 import { AuthNeeded } from './calendar.js';
 import { read as readRides } from './bici-datos.js';
+import { readDiary, writeDiary, mergeDiary, validDiary } from './aprender.js';
 
 export const laptop = location.hostname === 'localhost';
 const FILES = [
@@ -51,6 +52,26 @@ async function call(google, url, method = 'GET', body, type) {
 const list = async google => (await (await call(google, 'https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&pageSize=50&orderBy=modifiedTime%20desc&fields=files(id,name,md5Checksum,modifiedTime)')).json()).files || [];
 const hash = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, '0')).join('');
 
+async function upload(google, name, text, there) {
+  if (there) return call(google, `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(there.id)}?uploadType=media&fields=md5Checksum`, 'PATCH', text, 'text/plain; charset=UTF-8');
+  const cut = 'oaky' + (await hash(text)).slice(0, 24);
+  return call(google, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=md5Checksum', 'POST',
+    `--${cut}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: ['appDataFolder'] })}\r\n--${cut}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${text}\r\n--${cut}--`, `multipart/related; boundary=${cut}`);
+}
+// Diario de wing: se escribe en cualquier aparato, así que se juntan los dos. Devuelve si aquí ha cambiado algo.
+export async function wingSync(google) {
+  const there = (await list(google)).find(r => r.name === 'wing.json');
+  let other = { days: [], spots: [] };
+  if (there) {
+    try { other = JSON.parse(await (await call(google, `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(there.id)}?alt=media`)).text()); } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
+    if (!validDiary(other)) return false;   // si no se entiende, no se toca ninguno de los dos
+  }
+  const before = JSON.stringify(mergeDiary(readDiary(), { days: [], spots: [] })), all = mergeDiary(readDiary(), other), text = JSON.stringify(all);
+  if (text !== before) writeDiary(all);
+  if (text !== JSON.stringify(mergeDiary(other, { days: [], spots: [] }))) await upload(google, 'wing.json', text, there);
+  return text !== before;
+}
+
 // Portátil → Drive. Solo sube lo que ha cambiado.
 async function push(google) {
   const remote = await list(google), sent = [];
@@ -59,13 +80,7 @@ async function push(google) {
     if (!text || !f.ok(text)) continue;
     const mark = await hash(text), there = remote.find(r => r.name === f.name);
     if (there && localStorage.getItem('drive_' + f.name) === `${mark} ${there.md5Checksum}`) continue;
-    let res;
-    if (there) res = await call(google, `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(there.id)}?uploadType=media&fields=md5Checksum`, 'PATCH', text, 'text/plain; charset=UTF-8');
-    else {
-      const cut = 'oaky' + mark.slice(0, 24);
-      res = await call(google, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=md5Checksum', 'POST',
-        `--${cut}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: f.name, parents: ['appDataFolder'] })}\r\n--${cut}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${text}\r\n--${cut}--`, `multipart/related; boundary=${cut}`);
-    }
+    const res = await upload(google, f.name, text, there);
     localStorage.setItem('drive_' + f.name, `${mark} ${(await res.json()).md5Checksum}`);
     sent.push(f.name);
   }

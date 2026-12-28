@@ -5,9 +5,11 @@ import { natural } from './natural.js';
 import { interpretTask, ordinal, taskWords, DONE } from './parser-tareas.js';
 import { interpretMail } from './parser-correo.js';
 import { OutlookMail, DemoMail, mailReturnUrl, spokenBody } from './correo.js';
-import { setupWind } from './viento.js';
+import { setupWind, allSpots, pastHours } from './viento.js';
+import { interpretWing } from './parser-wing.js';
+import { days as wingDays, saveDay, saveSpot, sameDay, dropDay, findSpot, searchSpot, realWind, lessons, describeDay } from './aprender.js';
 import { read as readRides } from './bici-datos.js';
-import { laptop, garminStatus, garminConnect, garminSync, garminForget, garminText, driveOn, driveReady, driveSync } from './sincro.js';
+import { laptop, garminStatus, garminConnect, garminSync, garminForget, garminText, driveOn, driveReady, driveSync, wingSync } from './sincro.js';
 import { askLog, answerLog, logTitle, logFacts } from './preguntas.js';
 import { crearOaky } from './oaky.js';
 
@@ -328,6 +330,9 @@ async function handle(heard) {
   lastPhrase = heard;
   const picked = choices?.tasks && pickTask(f);
   if (picked) return proposeTask(picked.task, choices.tasks, picked.act);
+  // Días de wing ya navegados: "hoy en Rules se ha navegado con 5,5 de 1 a 4".
+  const wing = interpretWing(heard, new Date(), allSpots());
+  if (wing) { reset(); return wing.type === 'error' ? notUnderstood(wing.message) : guarded(() => runWing(wing), () => handle(heard)); }
   phrase = natural(heard);
   f = plain(phrase);
   const chat = smallTalk(f);
@@ -340,7 +345,7 @@ async function handle(heard) {
   if (logQuestion) { reset(); return answerLogbook(logQuestion); }
   if (/\b(?:viento|spots?)\b/.test(f) && /^(?:que|como|donde|hay|hace|hara|va a|dime|dame|mira|abre|muestra|muestrame|ensename|prediccion|prevision|informe|viento|el viento)\b/.test(f)) {
     reset();
-    return openWind(/\bpasado manana\b/.test(f) ? 2 : /\bmanana\b/.test(f) ? 1 : 0);
+    return openWind(/\bpasado manana\b/.test(f) ? 2 : /\bmanana\b/.test(f) ? 1 : 0, (findSpot(f, allSpots()) || findSpot(plain(heard), allSpots()))?.name);
   }
   if (choices?.tasks) {
     const t = pickTask(f);
@@ -746,6 +751,7 @@ async function syncAll(force) {
   } catch (e) { if (force) said.push(e.message); else if (e.code === 'clave') $('answer').textContent = e.message; console.warn(e.message); }
   if (driveReady(cal)) {
     try {
+      if (await wingSync(cal)) openWind.changed();
       const { got, empty, ...info } = await driveSync(cal);
       driveInfo = info;
       if (!laptop) { if (got.includes('bici.csv')) reloadLogbook('bikes'); if (got.includes('inmersiones.json')) reloadLogbook('dives'); }
@@ -802,7 +808,107 @@ if (!demo) {
 }
 
 // ---------- Viento ----------
-const openWind = setupWind($('wind'), text => { const old = $('answer').textContent; say(text); $('answer').textContent = old; });
+const openWind = setupWind($('wind'), text => { const old = $('answer').textContent; say(text); $('answer').textContent = old; }, () => sendWing());
+// Tras apuntar o borrar un día, se comparte con los otros aparatos.
+let wingSending = Promise.resolve();
+function sendWing() { if (!demo && driveReady(cal)) wingSending = wingSending.then(() => wingSync(cal)).then(c => { if (c) openWind.changed(); }, e => console.warn(e.message)); }
+
+const dayOf = iso => dayName(new Date(iso + 'T12:00'));
+const knotsText = n => `${Math.round(n)} nudos`;
+// Comprueba qué decía la previsión a esas horas y prepara el día para guardarlo.
+async function prepareDay(w, spot) {
+  const hours = await pastHours(spot, w.date, w.from, w.to);
+  const day = { place: spot.name, date: w.date, from: w.from, to: w.to, wing: w.wing || null, knots: w.knots || null, result: w.result, weight: openWind.weight(), hours };
+  const avg = f => hours.reduce((a, h) => a + f(h), 0) / hours.length;
+  const gap = hours.length ? `La previsión decía ${knotsText(avg(h => h.wind))}${w.result === 'bien' && !w.knots && w.wing ? `; con ese wing calculo unos ${Math.round(avg(h => realWind(day, h)))}` : ''}.` : 'No tengo la previsión de ese día, así que lo guardo pero no podré aprender de él.';
+  return { day, gap };
+}
+function wingCard(d) {
+  const el = document.createElement('div'), t = document.createElement('strong'), s = document.createElement('span');
+  el.className = 'event';
+  el.style.setProperty('--event', '#e8862e');
+  t.textContent = d.place;
+  s.textContent = `${dayOf(d.date)} · ${describeDay(d)}`;
+  el.append(t, s);
+  return el;
+}
+async function runWing(w) {
+  if (w.type === 'wing-read') {
+    const list = wingDays().filter(d => !w.place || d.place === w.place.name);
+    $('list').replaceChildren(...list.slice(0, 30).map(wingCard));
+    return say(lessons(w.place?.name, wingDays()));
+  }
+  if (w.type === 'wing-delete') {
+    const d = wingDays().find(x => (!w.place || x.place === w.place.name) && (!w.date || x.date === w.date));
+    if (!d) return say('No encuentro ese día de wing.');
+    return ask(`Voy a borrar el día de wing en ${d.place}, ${dayOf(d.date)}.`, [wingCard(d)], async () => { dropDay(d.id); openWind.changed(); return 'Hecho. Día borrado.'; });
+  }
+  // Con datos a medias se abre el formulario con lo que se ha entendido.
+  if (w.type === 'wing-log' && ((!w.place && !w.name) || w.from == null)) {
+    fillLog(w);
+    return say(!w.place && !w.name ? '¿En qué sitio fue? Complétalo aquí y pulsa Guardar.' : '¿A qué horas fue? Complétalo aquí y pulsa Guardar.');
+  }
+  let spot = w.place, isNew = false;
+  if (!spot) {
+    spot = (await searchSpot(w.name))[0];
+    if (!spot) { if (w.type === 'wing-log') fillLog(w); return say(`No encuentro «${w.name}» en el mapa. Prueba con el nombre completo, por ejemplo «embalse de» o «playa de».`); }
+    isNew = !allSpots().some(s => s.name === spot.name);
+  }
+  const found = isNew ? `Sitio nuevo: ${spot.name}, en ${spot.area}. ` : '';
+  if (w.type === 'wing-spot') {
+    if (!isNew) return say(`${spot.name} ya está entre los sitios de wing.`);
+    return ask(`${found}Voy a añadirlo a los sitios de wing.`, [], async () => { saveSpot(spot); openWind.changed(); return `Hecho. Ya puedes preguntarme por el viento en ${spot.name}.`; });
+  }
+  const { day, gap } = await prepareDay(w, spot), old = sameDay(day);
+  ask(`${found}Voy a guardar ${spot.name}, ${dayOf(day.date)}, de ${day.from} a ${day.to}, ${day.result === 'poco' ? 'sin viento suficiente' : day.result === 'mucho' ? 'con demasiado viento' : day.wing ? `con wing de ${String(day.wing).replace('.', ',')}` : 'se navegó'}${day.knots ? `, con ${String(day.knots).replace('.', ',')} nudos` : ''}. ${gap}${old ? ' Sustituye a lo que ya tenías apuntado a esa hora.' : ''}`,
+    [wingCard(day)], async () => { saveDay(day, isNew ? spot : null); openWind.changed(); return 'Guardado. Lo tendré en cuenta la próxima vez que se den unas condiciones parecidas.'; });
+}
+const twoDigits = n => String(n).padStart(2, '0');
+function fillLog(w = {}) {
+  const now = new Date();
+  $('logPlace').value = w.place?.name || w.name || '';
+  $('logDate').max = `${now.getFullYear()}-${twoDigits(now.getMonth() + 1)}-${twoDigits(now.getDate())}`;
+  $('logDate').value = w.date || $('logDate').max;
+  $('logFrom').value = w.from == null ? '' : twoDigits(w.from) + ':00';
+  $('logTo').value = w.to == null ? '' : twoDigits(Math.min(23, w.to)) + ':00';
+  $('logWing').value = w.wing || '';
+  $('logKnots').value = w.knots || '';
+  $('logResult').value = w.result || 'bien';
+  $('logState').textContent = '';
+  $('logFound').replaceChildren();
+  $('windLog').open = true;
+  openWind(0, null, true).then(() => $('windLog').scrollIntoView({ block: 'start' }));
+}
+async function saveForm(spot) {
+  const state = $('logState'), from = parseInt($('logFrom').value), to = Math.ceil(parseInt($('logTo').value) + (/:00/.test($('logTo').value) ? 0 : 1)), name = $('logPlace').value.trim();
+  if (!(to > from)) { state.textContent = 'La hora final tiene que ser posterior a la inicial.'; return; }
+  if ($('logDate').value > $('logDate').max) { state.textContent = 'Ese día todavía no ha llegado.'; return; }
+  $('logSave').disabled = true;
+  $('logFound').replaceChildren();
+  try {
+    let isNew = !!spot;
+    spot ||= allSpots().find(s => fold(s.name) === fold(name)) || findSpot(fold(name), allSpots());
+    if (!spot) {
+      state.textContent = 'Buscando ese sitio…';
+      const list = await searchSpot(name);
+      state.textContent = list.length ? 'No conocía ese sitio. ¿Cuál es?' : 'No lo encuentro en el mapa. Prueba con el nombre completo, por ejemplo «Embalse de…» o «Playa de…».';
+      const pick = (text, run) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'plain'; b.textContent = text; b.onclick = run; return b; };
+      $('logFound').replaceChildren(...list.map(s => pick(`${s.name} (${s.area})`, () => { $('logPlace').value = s.name; saveForm(s); })),
+        pick('Estoy allí ahora: usar mi ubicación', () => navigator.geolocation.getCurrentPosition(
+          p => saveForm({ name, area: 'Mi ubicación', lat: +p.coords.latitude.toFixed(3), lon: +p.coords.longitude.toFixed(3), inland: /embalse|pantano|lago/i.test(name) }),
+          () => { state.textContent = 'No he podido saber dónde estás. Revisa el permiso de ubicación.'; })));
+      return;
+    }
+    if (allSpots().some(s => s.name === spot.name)) isNew = false;
+    state.textContent = 'Guardando…';
+    const { day, gap } = await prepareDay({ date: $('logDate').value, from, to, wing: +$('logWing').value || null, knots: +$('logKnots').value || null, result: $('logResult').value }, spot);
+    saveDay(day, isNew ? spot : null);
+    openWind.changed();
+    state.textContent = 'Guardado. ' + gap;
+  } catch (e) { state.textContent = e.message; } finally { $('logSave').disabled = false; }
+}
+$('logForm').onsubmit = ev => { ev.preventDefault(); saveForm(); };
+$('windLog').addEventListener('toggle', () => { if ($('windLog').open && !$('logDate').value) { const n = new Date(); $('logDate').max = $('logDate').value = `${n.getFullYear()}-${twoDigits(n.getMonth() + 1)}-${twoDigits(n.getDate())}`; } });
 $('wing').onclick = () => { if (rec) rec.cancel(); quiet(); openWind(0); };
 $('windClose').onclick = () => $('wind').close();
 $('wind').onclose = quiet;

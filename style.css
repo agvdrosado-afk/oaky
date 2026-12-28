@@ -91,6 +91,19 @@ dialog { max-width: 560px; width: calc(100% - 32px); padding: 24px; border: 1px 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .chip { padding: 2px 9px; border: 1px solid var(--line); border-radius: 99px; font-size: 14px; }
 .chip.main { border-color: var(--accent); background: var(--accent); color: var(--on); }
+.chip.learned { border-style: dashed; border-color: var(--accent); }
+#windLog { margin-top: 18px; }
+#windLog p { margin: 8px 0; }
+#logForm { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 10px; align-items: end; }
+#logForm label { display: grid; gap: 4px; color: var(--soft); font-size: 14px; }
+#logForm .wide { grid-column: 1 / -1; }
+#logForm input, #logForm select { width: 100%; margin: 0; min-width: 0; padding: 8px 10px; font-size: 16px; }
+#logFound { display: grid; gap: 6px; }
+.learn { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.learn .more { color: var(--soft); font-size: 14px; }
+.logDay { display: flex; align-items: center; gap: 10px; padding: 4px 0; font-size: 15px; }
+.logDay span { flex: 1; }
+.logDay button { padding: 4px 10px; font-size: 14px; }
 .spot .why, .spot .more { margin: 6px 0 0; color: var(--soft); font-size: 14px; }
 .spot .links { display: flex; flex-wrap: wrap; gap: 14px; margin: 4px 0 0; font-size: 15px; }
 dialog::backdrop { background: rgb(0 0 0 / .45); }

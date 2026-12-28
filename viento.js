@@ -1,6 +1,8 @@
 // Informe de viento para wing, de Cabo de Gata a Chipiona. Datos: Open-Meteo (gratis, sin clave).
 // Windguru, Windfinder, Windy y WeatherLink no dejan leer sus datos desde otra página: solo se enlazan.
 
+import { days, mySpots, teach, wingArea, lessons, describeDay, dropDay, dropSpot } from './aprender.js';
+
 // nombre | provincia | latitud | longitud | hacia dónde mira la playa (grados, calculado con la línea de costa)
 const SPOTS = `San Miguel de Cabo de Gata|Almería|36.7808|-2.2463|232
 Retamar|Almería|36.8340|-2.3201|204
@@ -36,6 +38,11 @@ Valdelagrana|Cádiz|36.5700|-6.2248|261
 Rota (La Costilla)|Cádiz|36.6212|-6.3693|208
 Costa Ballena|Cádiz|36.6887|-6.4205|240
 Chipiona (Regla)|Cádiz|36.7279|-6.4401|264`.split('\n').map(l => { const [name, area, lat, lon, sea] = l.split('|'); return { name, area, lat: +lat, lon: +lon, sea: +sea }; });
+// clear: según el usuario, los días despejados suele entrar más viento del previsto. Solo se avisa; el número lo cambian sus días.
+// Embalses: sin mar ni viento de tierra.
+SPOTS.push({ name: 'Embalse de Rules', area: 'Granada', lat: 36.8746, lon: -3.4656, inland: true, clear: true });
+// Los de serie y los que ha añadido el usuario.
+export const allSpots = () => [...SPOTS, ...mySpots().filter(s => !SPOTS.some(x => x.name === s.name)).map(s => ({ ...s, mine: true }))];
 
 const MODELS = ['ecmwf_ifs', 'icon_eu', 'gfs_seamless', 'meteofrance_arpege_europe'];
 const DAYS = 4;
@@ -51,7 +58,7 @@ const angle = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
 
 // 2 = verde, 1 = amarillo, 0 = rojo. h: { wind, gust, dir, wave, storm, spread } en nudos y metros.
 export function judge(h, sea) {
-  const off = angle(h.dir, sea);   // 0 = viento de mar, 180 = viento de tierra
+  const off = Number.isFinite(sea) ? angle(h.dir, sea) : NaN;   // 0 = viento de mar, 180 = viento de tierra
   const red = [], yellow = [];
   if (h.wind < 11) red.push('poco viento');
   if (h.wind > 33 || h.gust > 43) red.push('demasiado viento');
@@ -63,6 +70,7 @@ export function judge(h, sea) {
   if (h.gust - h.wind > 9 && h.gust > h.wind * 1.45) yellow.push('rachas');
   if (off > 110 && off <= 150) yellow.push('empuja hacia el mar');
   if (h.wave > 1.5 && h.wave <= 2.5) yellow.push('olas grandes');
+  if (h.guess) yellow.push('aún aprendo de este sitio');
   if (h.spread > 9) yellow.push('previsión poco segura');
   const level = red.length ? 0 : yellow.length ? 1 : 2;
   return { level, why: red.length ? red : yellow, off };
@@ -70,7 +78,7 @@ export function judge(h, sea) {
 
 // Tamaño para quien ya navega; crece con el peso y baja con el viento.
 export function wingSize(wind, weight) {
-  const area = 5 * (17.5 / wind) ** .8 * (weight / 75) ** .7;
+  const area = wingArea(wind, weight);
   const low = Math.min(6.5, Math.max(2.5, Math.floor(area * 2) / 2));
   return [low, low + .5];
 }
@@ -93,10 +101,10 @@ export function bestOf(hours, sea) {
   for (let i = 0; i + 3 <= each.length; i++) {
     const w = each.slice(i, i + 3);
     if (w[2].hour - w[0].hour !== 2) continue;
-    const avg = { wind: mean(w.map(x => x.wind)), gust: mean(w.map(x => x.gust)), dir: meanDir(w.map(x => x.dir)), wave: median(w.map(x => x.wave)), period: median(w.map(x => x.period)), spread: mean(w.map(x => x.spread)), storm: w.some(x => x.storm) };
+    const avg = { wind: mean(w.map(x => x.wind)), gust: mean(w.map(x => x.gust)), dir: meanDir(w.map(x => x.dir)), wave: median(w.map(x => x.wave)), period: median(w.map(x => x.period)), spread: mean(w.map(x => x.spread)), storm: w.some(x => x.storm), guess: w.some(x => x.guess), taught: Math.max(...w.map(x => x.taught || 0)), base: mean(w.map(x => x.base ?? x.wind)), cloud: mean(w.map(x => x.cloud ?? NaN)) };
     const j = judge(avg, sea);
     // Dentro del mismo color gana el viento más cercano a 20 nudos, con menos rachas y menos de tierra.
-    const score = j.level * 100 - Math.abs(avg.wind - 20) * 2.2 - Math.max(0, avg.gust - avg.wind - 5) - Math.max(0, j.off - 80) * .15 - j.why.length * 6;
+    const score = j.level * 100 - Math.abs(avg.wind - 20) * 2.2 - Math.max(0, avg.gust - avg.wind - 5) - Math.max(0, (j.off || 0) - 80) * .15 - j.why.length * 6 - (avg.guess ? 25 : 0);
     if (!best || score > best.score) best = { ...avg, ...j, score, i };
   }
   if (!best) return null;
@@ -117,26 +125,53 @@ async function getJson(url) {
   return Array.isArray(j) ? j : [j];
 }
 let cache = null;
+export const forget = () => { cache = null; };
+const HOURLY = `hourly=wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code,is_day&models=${MODELS}&wind_speed_unit=kn`;
+const SKY = 'hourly=temperature_2m,cloud_cover&models=icon_eu';   // para distinguir los días de térmico
+const where = list => `latitude=${list.map(s => s.lat).join()}&longitude=${list.map(s => s.lon).join()}&timezone=Europe%2FMadrid`;
+const cell = s => (s.inland ? 'land' : 'sea');
+// Previsión hora a hora de un sitio: la mediana de los modelos.
+function hoursOf(w) {
+  const at = (name, i) => MODELS.map(k => w[`${name}_${k}`]?.[i]).filter(x => x != null);
+  return w.time.map((time, i) => {
+    const speeds = at('wind_speed_10m', i), wind = median(speeds);
+    return {
+      time, day: time.slice(0, 10), hour: +time.slice(11, 13), light: at('is_day', i)[0] === 1,
+      wind, gust: Math.max(wind, median(at('wind_gusts_10m', i)) || wind), dir: meanDir(at('wind_direction_10m', i)),
+      spread: Math.max(...speeds) - Math.min(...speeds), storm: at('weather_code', i).filter(c => c >= 95).length > 1,
+    };
+  });
+}
+function addSky(hours, sky) {
+  const at = new Map((sky?.time || []).map((t, i) => [t, i]));
+  return hours.map(h => { const i = at.get(h.time); return i == null ? h : { ...h, temp: sky.temperature_2m[i] ?? undefined, cloud: sky.cloud_cover[i] ?? undefined }; });
+}
+// Lo que decía la previsión en un sitio, un día y unas horas ya pasadas.
+export async function pastHours(spot, date, from, to) {
+  const old = Date.now() - new Date(date + 'T12:00') > 60 * 864e5;
+  const base = `https://${old ? 'historical-forecast-api' : 'api'}.open-meteo.com/v1/forecast?${where([spot])}&start_date=${date}&end_date=${date}&cell_selection=${cell(spot)}&`;
+  const [wind, sky] = await Promise.all([getJson(base + HOURLY), getJson(base + SKY).catch(() => [])]);
+  const r = n => (Number.isFinite(n) ? Math.round(n * 10) / 10 : undefined);
+  return addSky(hoursOf(wind[0].hourly), sky[0]?.hourly).filter(h => h.hour >= from && h.hour <= to && Number.isFinite(h.wind) && Number.isFinite(h.dir))
+    .map(h => ({ hour: h.hour, wind: r(h.wind), gust: r(h.gust), dir: Math.round(h.dir), temp: r(h.temp), cloud: r(h.cloud) }));
+}
 async function load() {
   if (cache && Date.now() - cache.at < 20 * 60000) return cache;
-  const place = `latitude=${SPOTS.map(s => s.lat).join()}&longitude=${SPOTS.map(s => s.lon).join()}&timezone=Europe%2FMadrid&forecast_days=${DAYS}&cell_selection=sea`;
-  const [wind, sea] = await Promise.all([
-    getJson(`https://api.open-meteo.com/v1/forecast?${place}&hourly=wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code,is_day&models=${MODELS}&wind_speed_unit=kn`),
-    getJson(`https://marine-api.open-meteo.com/v1/marine?${place}&hourly=wave_height,wave_period`).catch(() => []),   // sin olas, el informe sigue siendo útil
+  const all = allSpots(), coast = all.filter(s => !s.inland), inland = all.filter(s => s.inland), told = days().filter(d => d.result && d.hours?.length);
+  const known = all.filter(s => s.clear || told.some(d => d.place === s.name)), base = 'https://api.open-meteo.com/v1/forecast?';
+  const ask = (list, what) => (list.length ? getJson(`${base}${where(list)}&forecast_days=${DAYS}&cell_selection=${cell(list[0])}&${what}`) : []);
+  const [windC, windI, sea, ...skies] = await Promise.all([
+    ask(coast, HOURLY), ask(inland, HOURLY),
+    getJson(`https://marine-api.open-meteo.com/v1/marine?${where(coast)}&forecast_days=${DAYS}&cell_selection=sea&hourly=wave_height,wave_period`).catch(() => []),   // sin olas, el informe sigue siendo útil
+    ...known.map(s => ask([s], SKY).catch(() => [])),
   ]);
-  const spots = SPOTS.map((s, n) => {
-    const w = wind[n].hourly, m = sea[n]?.hourly;
-    const at = (name, i) => MODELS.map(k => w[`${name}_${k}`]?.[i]).filter(x => x != null);
+  const wind = [...windC, ...windI];
+  const spots = [...coast, ...inland].map((s, n) => {
+    const m = s.inland ? null : sea[n]?.hourly, mine = told.filter(d => d.place === s.name);
     const seaIndex = new Map((m?.time || []).map((t, i) => [t, i]));
-    const hours = w.time.map((time, i) => {
-      const speeds = at('wind_speed_10m', i), k = seaIndex.get(time), wv = median(speeds);
-      return {
-        day: time.slice(0, 10), hour: +time.slice(11, 13), light: at('is_day', i)[0] === 1,
-        wind: wv, gust: Math.max(wv, median(at('wind_gusts_10m', i)) || wv), dir: meanDir(at('wind_direction_10m', i)),
-        spread: Math.max(...speeds) - Math.min(...speeds), storm: at('weather_code', i).filter(c => c >= 95).length > 1,
-        wave: m?.wave_height[k] ?? NaN, period: m?.wave_period[k] ?? NaN,
-      };
-    }).filter(h => h.light && Number.isFinite(h.wind) && Number.isFinite(h.dir));
+    const hours = addSky(hoursOf(wind[n].hourly), skies[known.indexOf(s)]?.[0]?.hourly)
+      .map(h => { const k = seaIndex.get(h.time); return { ...h, wave: m?.wave_height[k] ?? NaN, period: m?.wave_period[k] ?? NaN }; })
+      .filter(h => h.light && Number.isFinite(h.wind) && Number.isFinite(h.dir)).map(h => (mine.length ? teach(h, mine) : h));
     return { ...s, hours };
   });
   cache = { at: Date.now(), days: [...new Set(wind[0].hourly.time.map(t => t.slice(0, 10)))], spots };
@@ -157,6 +192,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const size = ([a, b]) => `${String(a).replace('.', ',')}–${String(b).replace('.', ',')} m²`;
 const LEVELS = [['red', 'No recomendable'], ['yellow', 'Con precaución'], ['green', 'Bueno para wing']];
 
+const sunny = s => s.clear && s.best.cloud < 30 && !s.best.taught;
 function row(s, weight) {
   const b = s.best, d = el('details', 'spot ' + LEVELS[b.level][0]), sum = el('summary');
   const top = el('div', 'top');
@@ -167,11 +203,13 @@ function row(s, weight) {
   wind.append(arrow, el('b', '', `${Math.round(b.wind)} nudos`), ` ${NAMES[sector(b.dir)]} (${SHORT[sector(b.dir)]})`);
   const chips = el('div', 'chips');
   if (b.level) chips.append(el('span', 'chip main', `Wing ${size(wingSize(b.wind, weight))}`), el('span', 'chip', `${b.from}–${b.to} h`));
-  chips.append(el('span', 'chip', waves(b.wave)));
+  if (!s.inland) chips.append(el('span', 'chip', waves(b.wave)));
+  if (b.taught) chips.append(el('span', 'chip learned', `Aprendido de ${b.taught} ${b.taught === 1 ? 'día' : 'días'}`));
   sum.append(top, wind, chips);
   if (b.why.length) sum.append(el('div', 'why', b.why.join(' · ')));
+  if (sunny(s)) sum.append(el('div', 'why', 'Cielo despejado: aquí suele entrar más viento del previsto'));
   d.append(sum);
-  const more = el('p', 'more', `Rachas de ${Math.round(b.gust)} nudos. Viento ${shore(b.off)}.${Number.isFinite(b.period) ? ` Olas cada ${Math.round(b.period)} segundos.` : ''} Comparar en:`);
+  const more = el('p', 'more', `${b.taught ? `La previsión dice ${Math.round(b.base)} nudos; con tus días parecidos calculo ${Math.round(b.wind)}. ` : ''}Rachas de ${Math.round(b.gust)} nudos.${s.inland ? '' : Number.isFinite(b.off) ? ` Viento ${shore(b.off)}.` : ' No sé hacia dónde mira esta playa: comprueba que el viento no sea de tierra.'}${Number.isFinite(b.period) ? ` Olas cada ${Math.round(b.period)} segundos.` : ''} Comparar en:`);
   const links = el('p', 'links');
   for (const [name, url] of [['Windguru', `https://www.windguru.cz/map/?lat=${s.lat}&lon=${s.lon}&zoom=11`], ['Windfinder', `https://www.windfinder.com/#11/${s.lat}/${s.lon}`],
     ['Windy', `https://www.windy.com/${s.lat}/${s.lon}?${s.lat},${s.lon},11`], ['WeatherLink', 'https://www.weatherlink.com/map']]) {
@@ -191,33 +229,82 @@ export function summary(list, dayName, weight) {
   return `${good.length ? `Para ${dayName}, lo mejor es` : `Para ${dayName} no hay ninguno en verde. Con precaución,`} ${s.name.replace(/ \(.*/, '')}, de ${b.from} a ${b.to}: ${NAMES[sector(b.dir)]} de ${Math.round(b.wind)} nudos, wing de ${say(x)} a ${say(y)}${wave}.${rest.length ? ` También ${rest.join(' y ')}.` : ''}`;
 }
 
+// Lo mismo, pero para un sitio concreto.
+export function placeSummary(s, dayName, weight) {
+  if (!s?.best) return `Para ${dayName} ya no quedan horas de luz suficientes.`;
+  const b = s.best, [x, y] = wingSize(b.wind, weight), say = n => String(n).replace('.5', ' y medio');
+  const learned = b.taught ? ` La previsión dice ${Math.round(b.base)} nudos; lo corrijo con ${b.taught === 1 ? 'un día parecido que me contaste' : `${b.taught} días parecidos que me contaste`}.` : sunny(s) ? ' Pero se espera cielo despejado, y aquí esos días suele entrar más viento del previsto.' : '';
+  if (!b.level) return `En ${s.name}, ${dayName} no lo recomiendo: ${b.why.join(' y ')}. Como mucho, ${NAMES[sector(b.dir)]} de ${Math.round(b.wind)} nudos.${learned}`;
+  return `En ${s.name}, ${dayName}, de ${b.from} a ${b.to}: ${NAMES[sector(b.dir)]} de ${Math.round(b.wind)} nudos, wing de ${say(x)} a ${say(y)}.${b.why.length ? ` Con precaución: ${b.why.join(' y ')}.` : ''}${learned}`;
+}
+
 // speak(texto) lee el resumen; offset es el día (0 = hoy).
-export function setupWind(dialog, speak) {
+export function setupWind(dialog, speak, onChange = () => {}) {
   const $ = s => dialog.querySelector(s);
   const weight = () => Math.min(130, Math.max(35, Number($('#weight').value) || 75));
-  let day = null, turn = 0;
+  let day = null, turn = 0, place = null;
   $('#weight').value = localStorage.getItem('peso') || 75;
   const label = (d, i, full) => (i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : new Intl.DateTimeFormat('es-ES', { weekday: full ? 'long' : 'short', day: 'numeric' }).format(new Date(d + 'T12:00')));
   function draw(data, spoken) {
     const list = rank(data.spots, day, nowInSpain()), i = data.days.indexOf(day);
     $('#windDays').replaceChildren(...data.days.map((d, n) => { const b = el('button', d === day ? '' : 'plain', label(d, n)); b.setAttribute('aria-pressed', d === day); b.onclick = () => { day = d; draw(data, true); }; return b; }));
     const name = i < 2 ? label(day, i).toLowerCase() : 'el ' + label(day, i, true);
-    const text = summary(list, name, weight());
+    const text = place ? placeSummary(list.find(s => s.name === place), name, weight()) : summary(list, name, weight());
     $('#windSummary').textContent = text;
     const out = [];
     for (const lv of [2, 1, 0]) {
       const group = list.filter(s => s.best.level === lv);
       if (!group.length) continue;
       const box = el(lv ? 'section' : 'details', 'group'), head = el(lv ? 'h3' : 'summary', '', `${LEVELS[lv][1]} (${group.length})`);
-      box.append(head, ...group.map(s => row(s, weight())));
+      box.append(head, ...group.map(s => { const r = row(s, weight()); if (s.name === place) { r.open = true; if (!lv) box.open = true; } return r; }));
       out.push(box);
     }
     $('#windList').replaceChildren(...out);
+    if (place) $('#windList .spot[open]')?.scrollIntoView({ block: 'center' });
     if (spoken) speak(text);
   }
   $('#weight').onchange = () => { $('#weight').value = weight(); localStorage.setItem('peso', weight()); if (cache && day) draw(cache, false); };
-  return async function open(offset = 0) {
+  // ---------- Mis días ----------
+  const dateFmt = new Intl.DateTimeFormat('es-ES', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  function drawLog() {
+    const list = days();
+    $('#logTitle').textContent = `Mis días de wing (${list.length})`;
+    $('#logPlaces').replaceChildren(...allSpots().map(s => new Option(s.name)));
+    const by = [...new Set(list.map(d => d.place))];
+    $('#logList').replaceChildren(...by.map(p => {
+      const box = el('div', 'learn');
+      box.append(el('strong', '', p), el('p', 'more', lessons(p, list)));
+      for (const d of list.filter(x => x.place === p)) {
+        const line = el('div', 'logDay'), b = el('button', 'plain', 'Borrar');
+        b.setAttribute('aria-label', `Borrar el ${d.date} en ${p}`);
+        b.onclick = () => { if (b.dataset.sure) { dropDay(d.id); changed(); } else { b.dataset.sure = 1; b.textContent = '¿Seguro?'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Borrar'; }, 4000); } };
+        line.append(el('span', '', `${dateFmt.format(new Date(d.date + 'T12:00'))} · ${describeDay(d)}`), b);
+        box.append(line);
+      }
+      return box;
+    }), ...mySpots().filter(s => !by.includes(s.name)).map(s => {
+      const line = el('div', 'logDay'), b = el('button', 'plain', 'Quitar');
+      b.onclick = () => { dropSpot(s.name); changed(); };
+      line.append(el('span', '', `${s.name} (${s.area}): sitio añadido por ti`), b);
+      return line;
+    }));
+  }
+  // Al cambiar el diario, la previsión se vuelve a calcular.
+  async function changed() {
+    forget();
+    drawLog();
+    onChange();
+    if (dialog.open && day) try { const d = await load(); if (dialog.open) draw(d, false); } catch { /* se verá al abrir otra vez */ }
+  }
+  drawLog();
+
+  open.changed = changed;
+  open.weight = weight;
+  return open;
+  async function open(offset = 0, only = null, quiet = false) {
     const mine = ++turn;
+    place = only;
+    drawLog();
     if (!dialog.open) dialog.showModal();
     $('#windSummary').textContent = 'Consultando el viento en la costa…';
     $('#windDays').replaceChildren();
@@ -229,7 +316,7 @@ export function setupWind(dialog, speak) {
       day = data.days[offset] || data.days[0];
       // Si ya no queda luz hoy, se enseña mañana.
       if (!offset && !rank(data.spots, day, now).length) day = data.days[1];
-      draw(data, true);
+      draw(data, !quiet);
     } catch (e) { if (mine === turn) { $('#windSummary').textContent = e.message; speak(e.message); } }
-  };
+  }
 }
