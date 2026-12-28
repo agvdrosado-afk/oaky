@@ -10,15 +10,15 @@ const unit = u => v => `${nf.format(v)} ${u}`;
 const long = d => day(d, { day: 'numeric', month: 'long', year: 'numeric' });
 
 const BIKE = {
-  km: { re: /\b(?:kilometr\w*|km|distancia|larg\w|lejos)\b/, name: 'la distancia', fmt: unit('kilómetros'), sum: true },
+  km: { re: /\b(?:kilometr\w*|km|distancia|larg[oa]s?|cort[oa]s?|lejos)\b/, name: 'la distancia', fmt: unit('kilómetros'), sum: true },
   top: { re: /\bvelocidad (?:maxima|punta)|\bmaxima velocidad|\bmas rapido\b/, name: 'la velocidad máxima', fmt: unit('km por hora') },
   speed: { re: /\b(?:velocidad|rapid\w+|lent\w+|ritmo)\b/, name: 'la velocidad media', mean: 'tu velocidad media', fmt: unit('km por hora') },
   hr: { re: /\b(?:pulso|pulsaciones|frecuencia|corazon)\b/, name: 'el pulso medio', mean: 'tu pulso medio', fmt: unit('pulsaciones') },
   kcal: { re: /\bcalorias\b/, name: 'las calorías', fmt: v => `${n0.format(v)} calorías`, sum: true },
   tMin: { re: /\bfri[oa]\b/, name: 'la temperatura mínima', fmt: unit('grados'), low: true },
   tMax: { re: /\b(?:calor|calurosa|caliente|temperatura)\b/, name: 'la temperatura máxima', fmt: unit('grados') },
-  high: { re: /\b(?:altitud|altura|alt[oa])\b/, name: 'la altura máxima', fmt: v => `${n0.format(v)} metros de altura` },
-  up: { re: /\b(?:desnivel|sub\w+|escalad\w*|dur[oa]|metros|ascenso)\b/, name: 'el desnivel', fmt: v => `${n0.format(v)} metros de subida`, sum: true },
+  high: { re: /\b(?:altitud|altura|alt[oa]s?)\b/, name: 'la altura máxima', fmt: v => `${n0.format(v)} metros de altura` },
+  up: { re: /\b(?:desnivel|sub\w+|escalad\w*|dur[oa]s?|metros|ascenso)\b/, name: 'el desnivel', fmt: v => `${n0.format(v)} metros de subida`, sum: true },
   time: { re: /\b(?:horas?|minutos|tiempo|duracion|dura\w*)\b/, name: 'el tiempo', fmt: span, sum: true },
 };
 const DIVE = {
@@ -28,11 +28,12 @@ const DIVE = {
   used: { re: /\b(?:aire|bares)\b/, name: 'el aire gastado', fmt: unit('bares') },
   visM: { re: /\b(?:visibilidad)\b/, name: 'la visibilidad', fmt: unit('metros') },
   weight: { re: /\b(?:lastre|plomos?|kilos)\b/, name: 'el lastre', fmt: unit('kilos') },
-  time: { re: /\b(?:horas?|minutos|tiempo|duracion|dura\w*|larg\w|cort\w)\b/, name: 'la duración', fmt: span, sum: true },
+  time: { re: /\b(?:horas?|minutos|tiempo|duracion|dura\w*|larg[oa]s?|cort[oa]s?)\b/, name: 'la duración', fmt: span, sum: true },
 };
+const clean = t => (t || '').replace(/[\p{Extended_Pictographic}\u{1f1e6}-\u{1f1ff}\ufe0f\u200d]/gu, '').replace(/\.?\s{2,}/g, ' ').trim();   // sin dibujos, que la voz los lee
 const DOMAINS = {
-  bike: { fields: BIKE, main: 'km', one: 'salida', many: 'salidas', title: d => d.name, missing: 'Todavía no tengo tus rutas en este aparato. Pulsa el ciclista y carga el archivo de Garmin.' },
-  dive: { fields: DIVE, main: 'time', one: 'inmersión', many: 'inmersiones', title: d => d.title.replace(/[\p{Extended_Pictographic}\u{1f1e6}-\u{1f1ff}\ufe0f\u200d]/gu, '').replace(/\.?\s{2,}/g, ' ').trim(), missing: 'Todavía no tengo tus inmersiones en este aparato. Pulsa el buzo y carga el archivo.' },
+  bike: { fields: BIKE, main: 'km', one: 'salida', many: 'salidas', title: d => clean(d.name), missing: 'Todavía no tengo tus rutas en este aparato. Pulsa el ciclista y carga el archivo de Garmin.' },
+  dive: { fields: DIVE, main: 'time', one: 'inmersión', many: 'inmersiones', title: d => clean(d.title), missing: 'Todavía no tengo tus inmersiones en este aparato. Pulsa el buzo y carga el archivo.' },
 };
 const IS_DIVE = /\b(?:inmersion(?:es)?|buce\w*|bajo el agua|submarinismo|logbook)\b|\bmas (?:profund|hond)\w+/;
 const IS_BIKE = /\b(?:bicis?|bicicletas?|rutas?|pedale\w+|ciclis\w+|salidas?|desnivel)\b|\bcuantos (?:kilometros|km)\b/;
@@ -49,7 +50,7 @@ const SKIP = new Set(('he has hecho hice hizo hago hacer hecha fui ido estado es
   'pedaleado pedalee pedaleo cuantas cuantos cuanta cual cuales mas menos mayor menor maxima maximo minima minimo media medio promedio total totales mejor peor record veces vez ultima ultimo ultimas ultimos primera primero ' +
   'metros kilometros km horas hora minutos tiempo larga largo larga corta corto profunda profundo profundidad desnivel subida subido subidos subi dura duro duracion rapida rapido lenta lento fria frio caliente calor temperatura grados alta alto altura altitud velocidad pulso ' +
   'pulsaciones calorias consumo consumido consumi aire bares visibilidad lastre plomo kilos distancia agua bajo sobre sitio sitios lugar lugares zona zonas pais paises centro centros quien quienes donde ano anos mes meses semana dias suelo soler durado duro tuvo tenia ' +
-  'fue fueron era eran buceando pedaleando salgo salir salimos bucear gastado gasto gaste quemado visto vi vimos habia hubo cuando cuanto media medias llegue llegado alcanzado recorrido recorri montado monte cuentame resumen resumeme datos estadisticas logbook garmin padi oaky fecha hasta ahora ya sido mis mi han son esa ese esta en y e o fondo velocidades record ritmo reciente recientes punta ascenso duraba dura duran estar hacia hacen hace nunca alguna vez').split(' '));
+  'fue fueron era eran buceando pedaleando salgo salir salimos bucear gastado gasto gaste quemado visto vi vimos habia hubo cuando cuanto media medias llegue llegado alcanzado recorrido recorri montado monte cuentame resumen resumeme datos estadisticas logbook garmin padi oaky fecha hasta ahora ya sido mis mi han son esa ese esta en y e o fondo velocidades record ritmo reciente recientes punta ascenso duraba dura duran estar hacia hacen hace nunca alguna vez largas largos cortas cortos duras duros rapidas rapidos lentas lentos frias profundas profundos hondas honda altas mejores mayores menores peores recientemente primeras primeros lista listado todas todos').split(' '));
 
 function number(s) { return /\d/.test(s) ? Number(s.replace(/\.(?=\d{3})/g, '').replace(',', '.')) : { cien: 100, ciento: 100, doscientos: 200, quinientos: 500, mil: 1000, 'dos mil': 2000 }[s] ?? NUMS[s]; }
 const NUMBER = `(\\d+(?:[.,]\\d+)?|dos mil|mil|cien|ciento|doscientos|quinientos|${Object.keys(NUMS).sort((a, b) => b.length - a.length).join('|')})`;
@@ -83,15 +84,19 @@ function period(t, now) {
   return null;
 }
 
+// "las últimas 10 rutas", "las 5 inmersiones más profundas", "mis tres primeras salidas"
+const MANY = '(?:ultim[oa]s|recientes|primer[oa]s|mejores|rutas|salidas|inmersiones|buceos)';
+const COUNTED = new RegExp(`\\b(?:(ultim[oa]s|primer[oa]s|mejores) ${NUMBER}|${NUMBER}(?= (?:mis )?${MANY}))\\b`);
+
 export function askLog(phrase, now = new Date(), last = null) {
-  let f = fold(phrase).replace(/[¿?¡!;:"«»]|[.,](?!\d)/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:oye |oaky |dime |por favor |a ver |sabes )+/, '');
+  let f = fold(phrase).replace(/[¿?¡!;:"«»]|[.,](?!\d)/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:(?:oye|oaky|dime|dame|di|por favor|a ver|sabes|puedes|podrias|me puedes|me podrias|quiero|quisiera|me gustaria|ver|saber|decir(?:me)?|dar(?:me)?|leer(?:me)?|lee(?:me)?|muestra(?:me)?|mostrar(?:me)?|ensena(?:me)?|ensename|ensenar(?:me)?|cuales (?:son|fueron|han sido)|haz(?:me)? una lista (?:de|con)|(?:una |la )?lista de|pon(?:me)?(?= (?:l[oa]s |mis )?(?:\w+ )?ultim)) )+/, '').replace(/ por favor$/, '');
   const follow = last && /^y /.test(f);
   if (V_CREATE.test(f) || V_DELETE.test(f) || V_UPDATE.test(f)) return null;
   const domain = IS_DIVE.test(f) ? 'dive' : IS_BIKE.test(f) ? 'bike' : follow ? last.domain : null;
   if (!domain) return null;
   // "qué rutas tengo mañana" o "cuándo tengo bici" son del calendario.
   if (/^(?:cuando|a que hora) (?:tengo|es|son)\b/.test(f) || /\b(?:hoy|manana|pasado manana|que viene|proxim[oa]s?)\b/.test(f)) return null;
-  if (!follow && !/^(?:que|cual|cuales|cuant[oa]s?|cuando|donde|con quien|quien|a que|en que|he|cuentame|resum\w+|como|mi|mis|la|el|cuanto)\b/.test(f)) return null;
+  if (!follow && !/^(?:que|cual|cuales|cuant[oa]s?|cuando|donde|con quien|quien|a que|en que|he|cuentame|resum\w+|como|mi|mis|la|las|los|el|cuanto|ultim[oa]s|primer[oa]s|todas)\b/.test(f) && !COUNTED.test(f)) return null;
 
   const t = { f }, D = DOMAINS[domain], q = { domain, when: period(t, now), limits: [], words: [], type: '' };
   // "de más de 30 metros"
@@ -102,26 +107,35 @@ export function askLog(phrase, now = new Date(), last = null) {
   }
   if (domain === 'bike') { const m = /\b(?:de |por |en )?(montana|carretera|gravel)\b/.exec(t.f); if (m) { q.type = { montana: 'Montaña', carretera: 'Carretera', gravel: 'Gravel' }[m[1]]; t.f = t.f.replace(m[0], ' ').replace(/\s+/g, ' ').trim(); } }
 
+  const counted = COUNTED.exec(t.f), n = counted ? Math.max(1, Math.min(50, Math.round(number(counted[2] || counted[3])))) : 5;
+  if (counted) t.f = t.f.replace(counted[0], counted[1] || ' ').replace(/\s+/g, ' ').trim();
+  const plural = counted || /\b(?:rutas|salidas|inmersiones|buceos) (?:mas|menos)\b|\bmejores\b/.test(t.f);
+  if (/\b(?:ultim[oa]s|recientes|primer[oa]s)\b/.test(t.f)) q.pick = { n, first: /\bprimer[oa]s\b/.test(t.f) };
+
   const g = t.f, field = Object.entries(D.fields).find(([, x]) => x.re.test(g))?.[0];
   const group = Object.entries(GROUPS).find(([, x]) => x.re.test(g) && (!x.only || x.only === domain))?.[0];
-  const top = /\b(?:mas|mayor|maxim[oa]|record|mejor)\b/.test(g), low = /\b(?:menos|menor|minim[oa]|cort[oa]|lent[oa]|poco|mas fri[oa]|mas facil)\b/.test(g);
+  const top = /\b(?:mas|mayor|maxim[oa]|record|mejor(?:es)?)\b/.test(g), low = /\b(?:menos|menor|minim[oa]|cort[oa]s?|lent[oa]s?|poco|mas fri[oa]s?|mas facil)\b/.test(g);
   q.field = field || null;
   if (group && top) Object.assign(q, { op: 'top', group });
+  else if (q.pick && !/^cuant/.test(g) && !top && !low && !/\b(?:media|promedio)\b/.test(g)) q.op = 'recent';
   else if (group && !/^cuant/.test(g)) Object.assign(q, { op: 'list', group });
   else if (/^(?:en )?que (?:inmersion|ruta|salida)(?:es|s)?\b/.test(g) && !top && !low) q.op = 'which';
   else if (/\bultim[oa]\b|\breciente\b/.test(g)) q.op = 'last';
   else if (/\bprimer[oa]?\b/.test(g)) q.op = 'first';
   else if (/^cuant[oa]s? (?:inmersion|ruta|salida|veces|buceo|dia)/.test(g)) q.op = 'count';
   else if (/\b(?:media|medio|promedio|suelo)\b/.test(g) && field) q.op = 'avg';
-  else if ((top || low) && !/^cuant[oa]s? (?!dur|consum)/.test(g)) { q.op = low ? 'min' : 'max'; if (/\bcort[oa]\b/.test(g)) q.field = domain === 'bike' ? 'km' : 'time'; q.field ||= domain === 'bike' ? 'km' : 'depth'; }
+  else if ((top || low) && !/^cuant[oa]s? (?!dur|consum)/.test(g)) { q.op = low ? 'min' : 'max'; if (/\bcort[oa]s?\b/.test(g)) q.field = domain === 'bike' ? 'km' : 'time'; q.field ||= domain === 'bike' ? 'km' : 'depth'; }
+  else if (/^(?:l[oa]s |mis |todas )/.test(g) && !field) q.op = 'which';
   else if (/^cuando\b/.test(g)) q.op = 'last';
   else if (/^cuant/.test(g)) { q.field ||= D.main; q.op = D.fields[q.field].sum ? 'sum' : 'avg'; }
   else q.op = field ? 'avg' : 'summary';
 
+  if (plural && (q.op === 'max' || q.op === 'min')) q.n = n;
+
   q.with = domain === 'dive' && /\bcon (?!quien)/.test(g);   // `"con Ana"` es la compañera, no una palabra cualquiera
   q.words = g.split(' ').filter(w => w.length > 2 && !/^\d/.test(w) && !STOP.has(w) && !SKIP.has(w));
   // "¿y en 2024?" conserva la pregunta anterior y cambia solo lo que se dice ahora.
-  if (follow && !/^y (?:cual|cuant|cuando|donde|con quien)/.test(f) && domain === last.domain) {
+  if (follow && !q.pick && !/^y (?:cual|cuant|cuando|donde|con quien)/.test(f) && domain === last.domain) {
     return { ...last, when: q.when || last.when, type: q.type || last.type, words: q.words.length ? q.words : last.words, limits: q.limits.length ? q.limits : last.limits };
   }
   return q;
@@ -133,9 +147,11 @@ export function answerLog(q, all) {
   const list = all.map(d => (q.domain === 'dive' && d.sac === undefined ? { ...d, used: d.start != null && d.end != null ? d.start - d.end : null } : d)).map(d => (q.domain === 'dive' ? { ...d, sac: d.used && d.cylL && d.time ? d.used * d.cylL / d.time / (1 + d.depth / 10) : null } : d));
   const text = d => fold([d.title, d.site, d.zone, d.country, d.place, d.center, d.centerName, d.buddy, (d.buddies || []).join(' '), d.note, d.suit, d.entry].filter(Boolean).join(' '));
   const people = new Set(q.with ? list.flatMap(d => (d.buddies || []).map(fold)) : []);
-  const found = list.filter(d => (!q.when || (d.date >= q.when.from && d.date <= q.when.to)) && (!q.type || d.type === q.type)
+  const order = d => d.date + (d.clock || '') + String(d.n ?? '').padStart(5, '0');
+  let found = list.filter(d => (!q.when || (d.date >= q.when.from && d.date <= q.when.to)) && (!q.type || d.type === q.type)
     && q.limits.every(l => d[l.k] != null && (l.min ? d[l.k] > l.v : d[l.k] < l.v)) && q.words.every(w => { if (q.with && people.has(w)) return (d.buddies || []).some(b => fold(b) === w); const s = text(d); return s.includes(w) || (w.length > 4 && s.includes(w.replace(/e?s$/, ''))); }));
-  const scope = [q.type && `de ${q.type.toLowerCase()}`, ...q.limits.map(l => l.say), q.words.length && `con «${q.words.join(' ')}»`, q.when?.say].filter(Boolean).join(' '), s = scope ? ' ' + scope : '';
+  if (q.pick) found = found.sort((a, b) => order(a).localeCompare(order(b)) * (q.pick.first ? 1 : -1)).slice(0, q.pick.n);
+  const scope = [q.type && `de ${q.type.toLowerCase()}`, ...q.limits.map(l => l.say), q.words.length && `con «${q.words.join(' ')}»`, q.when?.say, q.pick && q.op !== 'recent' && `en las ${q.pick.first ? 'primeras' : 'últimas'} ${found.length} ${D.many}`].filter(Boolean).join(' '), s = scope ? ' ' + scope : '';
   const count = n => `${n0.format(n)} ${n === 1 ? D.one : D.many}`;
   if (!found.length) return { text: `No encuentro ninguna ${D.one}${s}.`, items: [] };
   const F = D.fields[q.field], have = F ? found.filter(d => d[q.field] != null) : [], total = (l, k) => l.reduce((a, d) => a + (d[k] || 0), 0);
@@ -144,7 +160,10 @@ export function answerLog(q, all) {
   const up = x => x[0].toUpperCase() + x.slice(1);
   if (F && !have.length && !/count|list|top|summary/.test(q.op)) return { text: `No tengo apuntado ${F.name}${s ? ` en las ${D.many}${s}` : ''}.`, items: [] };
 
+  // En una lista se dice lo justo de cada una; el resto está en la pantalla.
+  const brief = (l, k) => l.map(d => `${D.title(d) || 'sin nombre'}, el ${long(d.date)}, ${D.fields[k].fmt(d[k])}`).join('; ');
   switch (q.op) {
+    case 'recent': return { text: found.length === 1 ? `La ${q.pick.first ? 'primera' : 'última'} ${D.one}${s}: ${tell(found[0])}: ${facts(found[0])}.` : `Tus ${q.pick.first ? 'primeras' : 'últimas'} ${count(found.length)}${s}: ${brief(found, q.domain === 'bike' ? 'km' : 'depth')}.`, items: found };
     case 'count': return { text: `Has hecho ${count(found.length)}${s}.`, items: [] };
     case 'sum': return { text: `${up(F.fmt(total(found, q.field)))}${s}, en ${count(found.length)}.`, items: [] };
     case 'avg': {
@@ -154,11 +173,12 @@ export function answerLog(q, all) {
     }
     case 'which': {
       const some = [...found].sort((a, b) => b.date.localeCompare(a.date));
-      return { text: `En ${count(found.length)}${s}: ${some.slice(0, 3).map(tell).join('; ')}${some.length > 3 ? `; y ${some.length - 3} más` : ''}.`, items: some.slice(0, 3) };
+      return { text: `En ${count(found.length)}${s}: ${some.slice(0, 3).map(tell).join('; ')}${some.length > 3 ? `; y ${some.length - 3} más` : ''}.`, items: some.slice(0, 50) };
     }
     case 'max': case 'min': {
-      const dir = q.op === 'max' ? -1 : 1, usable = q.op === 'min' && q.domain === 'bike' ? have.filter(d => d[q.field] > 0 && d.km >= 3) : have, d = [...(usable.length ? usable : have)].sort((a, b) => (a[q.field] - b[q.field]) * dir)[0];
-      return { text: `${up(F.fmt(d[q.field]))}${s}: ${tell(d)}.`, items: [d] };
+      const dir = q.op === 'max' ? -1 : 1, usable = q.op === 'min' && q.domain === 'bike' ? have.filter(d => d[q.field] > 0 && d.km >= 3) : have, d = [...(usable.length ? usable : have)].sort((a, b) => (a[q.field] - b[q.field]) * dir);
+      if (q.n > 1 && d.length > 1) { const l = d.slice(0, q.n); return { text: `${count(l.length)}, de ${q.op === 'max' ? 'más a menos' : 'menos a más'}, por ${F.name.replace(/^el |^la |^las /, '')}${s}: ${brief(l, q.field)}.`, items: l }; }
+      return { text: `${up(F.fmt(d[0][q.field]))}${s}: ${tell(d[0])}.`, items: [d[0]] };
     }
     case 'last': case 'first': {
       const sorted = [...found].sort((a, b) => (a.date + (a.clock || '') + String(a.n).padStart(5, '0')).localeCompare(b.date + (b.clock || '') + String(b.n).padStart(5, '0'))), end = q.op === 'last' ? sorted.at(-1) : sorted[0];
