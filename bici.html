@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mis rutas en bici</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f1f5ec, #0c1710);
+  --card: light-dark(#ffffff, #15241a);
+  --text: light-dark(#1b2c20, #e7f1e6);
+  --soft: light-dark(#53675a, #9db8a3);
+  --line: light-dark(#d5dfcf, #2a4031);
+  --accent: light-dark(#2a7a40, #84cf90);
+  --on: light-dark(#ffffff, #0b1f11);
+  --tint: light-dark(#e2eedb, #1f3828);
+  --num: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 "Segoe UI", system-ui, sans-serif; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+
+/* Cabecera: la cordillera de salidas */
+.sea { background: linear-gradient(#1f7a4c, #155c3a 45%, #0b3a25); color: #fff; }
+.top { display: flex; align-items: baseline; gap: 14px; padding-top: 22px; }
+h1 { margin: 0; font-size: 28px; font-weight: 650; letter-spacing: -.01em; }
+#span { color: #dcefe0; }
+.stats { display: grid; grid-template-columns: repeat(6, 1fr); margin: 18px 0 0; }
+.stat { min-width: 0; padding: 0 14px; border: 0; border-left: 1px solid #ffffff40; display: grid; align-content: start; justify-items: start; background: none; color: #fff; text-align: left; }
+.stat:first-child { padding-left: 0; border: 0; }
+button.stat:hover b { text-decoration: underline; text-underline-offset: 5px; }
+.stat b { display: block; font: 600 30px/1.1 var(--num); white-space: nowrap; }
+.stat b small { font-size: 17px; font-weight: 400; }
+.stat span { font-size: 14px; color: #dcefe0; }
+.scroll { position: relative; overflow-x: auto; margin-top: 14px; padding-bottom: 10px; scrollbar-color: #ffffff60 transparent; }
+#profile { display: block; }
+#profile text { fill: #eaf6ec; font: 13px var(--num); }
+#profile .axis text { paint-order: stroke; stroke: #125235; stroke-width: 5px; stroke-linejoin: round; }
+#profile .grid { stroke: #ffffff26; }
+#profile .year { stroke: #ffffff40; stroke-dasharray: 2 4; }
+#profile .d { cursor: pointer; }
+#profile .d line { stroke: #bfe6f5; stroke-width: 2; }
+#profile .d circle { fill: #fff; stroke: #0b4d78; stroke-width: 2; }
+#profile .d:hover line, #profile .d.on line { stroke: #ffd166; }
+#profile .d:hover circle, #profile .d.on circle { fill: #ffd166; }
+#tip { position: fixed; z-index: 5; max-width: 260px; padding: 8px 12px; border-radius: 8px; background: #0a2215; color: #fff; font-size: 14px; pointer-events: none; box-shadow: 0 4px 16px #0006; }
+
+/* Mandos */
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px 0 12px; }
+.views { display: flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); }
+.views button { padding: 8px 15px; border: 0; border-right: 1px solid var(--line); background: none; }
+.views button:last-child { border: 0; }
+.views button[aria-pressed=true] { background: var(--accent); color: var(--on); }
+input, select, .btn { padding: 8px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); }
+.btn:hover { border-color: var(--accent); }
+.btn[aria-expanded=true] { border-color: var(--accent); background: var(--tint); }
+#q { flex: 1; min-width: 170px; }
+.sort { display: flex; gap: 6px; align-items: center; }
+.filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.filters label { display: grid; gap: 4px; min-width: 0; color: var(--soft); font-size: 14px; }
+.filters select, .filters input { width: 100%; min-width: 0; color: var(--text); font-size: 16px; }
+.pair { display: flex; align-items: center; gap: 6px; }
+.active { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; color: var(--soft); }
+.pill { padding: 3px 11px; border: 1px solid var(--accent); border-radius: 99px; background: var(--tint); color: var(--text); font-size: 14px; }
+
+/* Lista */
+.tableBox { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+table { width: 100%; border-collapse: collapse; }
+th { padding: 0; border-bottom: 2px solid var(--line); text-align: left; font-weight: 600; font-size: 14px; white-space: nowrap; }
+th button { width: 100%; padding: 10px 12px; border: 0; background: none; text-align: inherit; font-weight: inherit; color: var(--soft); }
+th button:hover, th[aria-sort] button { color: var(--accent); }
+td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+tr:last-child td { border: 0; }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--tint); }
+.r { text-align: right; font-family: var(--num); white-space: nowrap; }
+.muted { color: var(--soft); font-size: 14px; }
+.link { padding: 0; border: 0; background: none; text-align: left; font-weight: 600; }
+.gauge { display: inline-block; width: 54px; height: 6px; margin-right: 8px; border-radius: 3px; background: var(--tint); vertical-align: middle; }
+.gauge i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+
+/* Tarjetas */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.card { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); text-align: left; }
+.card:hover { border-color: var(--accent); }
+.card strong { overflow-wrap: anywhere; }
+.card .deep { grid-row: span 3; align-self: start; font: 600 28px/1 var(--num); color: var(--accent); }
+.card .deep small { font-size: 15px; }
+.card .facts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-family: var(--num); }
+
+/* Grupos */
+.group { margin-bottom: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.group > summary { display: grid; grid-template-columns: minmax(120px, 210px) 1fr auto; gap: 14px; align-items: center; padding: 13px 16px; cursor: pointer; list-style: none; }
+.group > summary::-webkit-details-marker { display: none; }
+.group > summary b { overflow-wrap: anywhere; }
+.track { height: 12px; }
+.track i { display: block; height: 100%; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--accent); }
+.group .sum { color: var(--soft); font-family: var(--num); text-align: right; }
+.group .tableBox { border-width: 1px 0 0; border-radius: 0 0 12px 12px; }
+
+/* Gráfico */
+.plot { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.axes { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-bottom: 8px; }
+#scatter { display: block; width: 100%; }
+#scatter text { fill: var(--soft); font: 13px var(--num); }
+#scatter .grid { stroke: var(--line); }
+#scatter circle { fill: var(--accent); fill-opacity: .78; stroke: var(--card); stroke-width: 2; cursor: pointer; }
+#scatter circle:hover { fill-opacity: 1; r: 9; }
+
+/* Ficha */
+dialog { width: min(720px, calc(100% - 20px)); max-height: calc(100% - 20px); padding: 0; border: 0; border-radius: 16px; background: var(--card); color: var(--text); }
+dialog::backdrop { background: #06140cb3; }
+.head { padding: 20px 22px; background: linear-gradient(#26824f, #124d31); color: #fff; }
+.head .nav { display: flex; gap: 8px; margin-bottom: 14px; }
+.head .nav button { white-space: nowrap; padding: 5px 12px; border: 1px solid #ffffff66; border-radius: 8px; background: none; color: #fff; }
+.head .nav button:disabled { opacity: .4; cursor: default; }
+.head .nav button:last-child { margin-left: auto; }
+.head h2 { margin: 0; font-size: 23px; }
+.head p { margin: 3px 0 0; color: #dcefe0; }
+.big { display: flex; flex-wrap: wrap; gap: 8px 30px; margin-top: 14px; }
+.big b { display: block; font: 600 27px/1.1 var(--num); }
+.big span { color: #dcefe0; font-size: 14px; }
+.body { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 30px; padding: 20px 22px 24px; }
+.body h3 { margin: 0 0 6px; font-size: 16px; color: var(--accent); }
+.body dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 0; }
+.body dt { color: var(--soft); }
+.body dd { margin: 0; text-align: right; }
+.note { grid-column: 1 / -1; margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--tint); white-space: pre-line; }
+#file { max-width: 100%; }
+.empty { padding: 40px 20px; border: 1px dashed var(--line); border-radius: 12px; text-align: center; color: var(--soft); }
+footer { padding: 18px 0 40px; color: var(--soft); font-size: 14px; }
+
+#profile .peak { fill: url(#monte); stroke: #0f4a2e; stroke-width: 1; stroke-linejoin: round; }
+#profile .peak.on { fill: #fff; }
+#profile .hit { cursor: pointer; }
+.more { display: block; margin: 14px auto 0; }
+.lead { margin: 0 0 10px; }
+.heat th, .heat td { padding: 3px; border: 0; text-align: center; }
+.heat tbody th { padding: 0 10px; font: 600 16px var(--num); }
+.heat thead th { padding: 8px 3px; color: var(--soft); }
+.heat tbody tr { cursor: default; }
+.heat tbody tr:hover { background: none; }
+.heat .total { padding: 0 12px; text-align: right; white-space: nowrap; }
+.cell { width: 100%; min-width: 46px; padding: 11px 2px; border: 0; border-radius: 7px; background: color-mix(in oklab, var(--accent) var(--k), var(--card)); font-family: var(--num); }
+.cell.dark { color: var(--on); }
+.cell:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 760px) {
+  .wrap { padding: 0 14px; }
+  .top { display: block; }
+  h1 { font-size: 24px; }
+  .stats { grid-template-columns: repeat(3, 1fr); row-gap: 14px; }
+  .stat { padding: 0 10px; }
+  .stat:nth-child(3n+1) { padding-left: 0; border: 0; }
+  .stat b { font-size: 21px; }
+  .stat b small { font-size: 13px; }
+  .views { width: 100%; }
+  .views button { flex: 1; min-width: 0; padding: 9px 2px; }
+  .sort { flex: 1 0 100%; min-width: 0; }
+  .sort select { flex: 1; min-width: 0; }
+  .filters { grid-template-columns: 1fr 1fr; }
+  .wide { display: none; }
+  .gauge { display: none; }
+  td, th button { padding-inline: 7px; }
+  td .link, td .muted { overflow-wrap: anywhere; }
+  .group > summary { grid-template-columns: 1fr auto; gap: 6px 10px; }
+  .track { grid-column: 1 / -1; grid-row: 2; height: 8px; }
+  .body { grid-template-columns: 1fr; }
+}
+@media print { .bar, .filters, .active { display: none !important; } }
+</style>
+</head>
+<body>
+<div class="sea">
+  <div class="wrap">
+    <div class="top"><h1>Mis rutas en bici</h1><span id="span"></span></div>
+    <div class="stats" id="stats" aria-live="polite"></div>
+    <div class="scroll" id="profileBox"><svg id="profile" aria-hidden="true"></svg></div>
+  </div>
+</div>
+<main class="wrap">
+  <div id="app">
+    <div class="bar">
+      <div class="views" id="views" role="group" aria-label="Forma de verlas">
+        <button data-v="list">Lista</button><button data-v="cards">Tarjetas</button><button data-v="groups">Grupos</button><button data-v="months">Meses</button><button data-v="plot">Gráfico</button>
+      </div>
+      <input id="q" type="search" placeholder="Buscar: puerto, costa, 2023…" aria-label="Buscar">
+      <button class="btn" id="toggle" aria-expanded="false" aria-controls="filters">Filtros</button>
+      <div class="sort"><select id="sort" aria-label="Ordenar por"></select><button class="btn" id="dir"></button></div>
+    </div>
+    <div class="filters" id="filters" hidden></div>
+    <div class="active" id="active"></div>
+    <div id="view"></div>
+  </div>
+  <div class="empty" id="import" hidden>
+    <p>Elige el archivo <b>Activities.csv</b> de Garmin Connect. Se guarda solo en este aparato: no se envía a ningún sitio.</p>
+    <input type="file" id="file" aria-label="Archivo de Garmin">
+    <button class="btn" id="keep" hidden>Volver sin cambiar</button>
+    <p id="importError" role="alert"></p>
+  </div>
+  <footer>Datos de Garmin Connect. <button class="btn" id="change" hidden>Cargar otro archivo</button></footer>
+</main>
+<div id="tip" hidden></div>
+<dialog id="sheet" aria-labelledby="sheetTitle"></dialog>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null)); return e; };
+const svg = (tag, at, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in at) e.setAttribute(k, at[k]); if (text != null) e.textContent = text; return e; };
+const plain = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const nf = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1, useGrouping: 'always' }), n0 = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0, useGrouping: 'always' });
+const day = (iso, o = { day: 'numeric', month: 'short', year: 'numeric' }) => new Intl.DateTimeFormat('es-ES', o).format(new Date(iso + 'T12:00'));
+const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+const hm = min => { const m = Math.round(min); return m < 60 ? `${m} min` : `${n0.format(Math.floor(m / 60))} h ${String(m % 60).padStart(2, '0')}`; };
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const WEEK = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+
+// ---------- Archivo de Garmin ----------
+function parseCsv(text) {
+  const rows = []; let row = [], cell = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) { if (c !== '"') cell += c; else if (text[i + 1] === '"') { cell += c; i++; } else quoted = false; }
+    else if (c === '"') quoted = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n') { row.push(cell.replace(/\r$/, '')); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+// Garmin escribe "1,055" y "84.63", y "--" cuando no hay dato.
+const number = s => (s == null || !/\d/.test(s) ? null : Number(s.replace(/,/g, '')));
+const minutes = s => (s == null || !/\d/.test(s) ? null : s.split(':').reduce((t, x) => t * 60 + Number(x), 0) / 60);
+const band = (v, cuts, unit) => { if (v == null) return ''; const i = cuts.findIndex(c => v < c); return i === 0 ? `Menos de ${n0.format(cuts[0])} ${unit}` : i < 0 ? `Más de ${n0.format(cuts.at(-1))} ${unit}` : `${n0.format(cuts[i - 1])}–${n0.format(cuts[i])} ${unit}`; };
+function read(text) {
+  const [head, ...rows] = parseCsv(String(text || '').replace(/^\ufeff/, ''));
+  if (!head) return null;
+  const col = name => head.findIndex(h => plain(h).trim() === plain(name)), at = {
+    kind: 'Tipo de actividad', when: 'Fecha', title: 'Título', km: 'Distancia', kcal: 'Calorías', time: 'Tiempo', hr: 'Frecuencia cardiaca media', hrMax: 'FC máxima', speed: 'Velocidad media', top: 'Velocidad máxima',
+    up: 'Ascenso total', down: 'Descenso total', tMin: 'Temperatura mínima', tMax: 'Temperatura máxima', breath: 'Ritmo respiratorio medio', moving: 'Tiempo en movimiento', total: 'Tiempo transcurrido', low: 'Altura mínima', high: 'Altura máxima',
+  };
+  for (const k in at) at[k] = col(at[k]);
+  if ([at.kind, at.when, at.title, at.km, at.time].some(i => i < 0)) return null;
+  const list = rows.filter(r => /^\d{4}-\d\d-\d\d/.test(r[at.when] || '') && /cicli|bici|bmx/i.test(r[at.kind])).map(r => {
+    const g = k => r[at[k]], d = { date: g('when').slice(0, 10), clock: g('when').slice(11, 16), kind: g('kind') };
+    for (const k of ['km', 'kcal', 'hr', 'hrMax', 'speed', 'top', 'up', 'down', 'tMin', 'tMax', 'breath', 'low', 'high']) d[k] = number(g(k));
+    for (const k of ['time', 'moving', 'total']) d[k] = minutes(g(k));
+    // "Málaga Ciclismo en ruta" es el nombre automático de Garmin: se deja solo el lugar.
+    d.title = (g('title') || '').replace(/\s+/g, ' ').trim();
+    const auto = d.title.endsWith(d.kind) ? d.title.slice(0, -d.kind.length).trim() : null;
+    d.name = auto == null ? d.title || 'Sin nombre' : auto || 'Sin lugar';
+    d.type = /gravel/i.test(d.kind) ? 'Gravel' : /monta/i.test(d.kind) ? 'Montaña' : /ruta/i.test(d.kind) ? 'Carretera' : /sala|interior|virtual/i.test(d.kind) ? 'Interior' : 'Otras';
+    const w = new Date(d.date + 'T12:00'), h = Number(d.clock.slice(0, 2));
+    d.year = d.date.slice(0, 4); d.month = MONTHS[w.getMonth()]; d.month = d.month[0].toUpperCase() + d.month.slice(1); d.week = WEEK[w.getDay()];
+    d.part = h < 12 ? 'Mañana' : h < 16 ? 'Mediodía' : 'Tarde';
+    d.kmBand = band(d.km, [25, 50, 75, 100], 'km'); d.upBand = band(d.up, [250, 500, 1000, 1500], 'm');
+    d.steep = d.km >= 1 && d.up != null ? d.up / d.km : null;
+    d.text = plain([d.title, d.type, d.date, day(d.date, { month: 'long' }), d.week].join(' '));
+    return d;
+  }).sort((a, b) => (b.date + b.clock).localeCompare(a.date + a.clock));
+  list.forEach((d, i) => { d.n = list.length - i; });
+  return list.length ? list : null;
+}
+
+// ---------- Estado ----------
+let all = [], shown = [];
+const NUMS = {
+  km: ['Distancia', 'km'], up: ['Desnivel', 'm'], time: ['Tiempo', 'min'], speed: ['Velocidad media', 'km/h'], top: ['Velocidad máxima', 'km/h'], hr: ['Pulso medio', 'ppm'], hrMax: ['Pulso máximo', 'ppm'],
+  kcal: ['Calorías', 'kcal'], high: ['Altura máxima', 'm'], steep: ['Dureza', 'm/km'], tMax: ['Temperatura máxima', '°C'], tMin: ['Temperatura mínima', '°C'],
+};
+const SORTS = { n: 'Fecha', name: 'Nombre', ...Object.fromEntries(Object.entries(NUMS).map(([k, v]) => [k, v[0]])) };
+const GROUPS = { year: 'Año', type: 'Tipo', month: 'Mes', week: 'Día de la semana', part: 'Hora de salida', name: 'Lugar o ruta', kmBand: 'Distancia', upBand: 'Desnivel' };
+const PICKS = ['year', 'type', 'month', 'week', 'part', 'name'], RANGES = ['km', 'up', 'speed', 'time', 'hr'];
+const ORDER = { month: v => MONTHS.indexOf(v.toLowerCase()), week: v => (WEEK.indexOf(v) + 6) % 7, part: v => ['Mañana', 'Mediodía', 'Tarde'].indexOf(v), kmBand: v => (/^Menos/.test(v) ? 0 : /^Más/.test(v) ? 1e6 : parseFloat(v)), upBand: v => (/^Menos/.test(v) ? 0 : /^Más/.test(v) ? 1e6 : parseFloat(v.replace('.', ''))) };
+const val = (d, k) => (d[k] == null ? '–' : k === 'time' || k === 'moving' || k === 'total' ? hm(d[k]) : `${nf.format(d[k])} ${NUMS[k][1]}`);
+const S = { view: 'list', sort: 'n', dir: -1, q: '', group: 'year', x: 'km', y: 'up', f: {} };
+try { Object.assign(S, JSON.parse(store.get('bici_vista') || '{}'), { q: '', f: {} }); } catch {}
+const save = () => store.set('bici_vista', JSON.stringify({ view: S.view, sort: S.sort, dir: S.dir, group: S.group, x: S.x, y: S.y }));
+function filter() {
+  const words = plain(S.q).split(/\s+/).filter(Boolean);
+  shown = all.filter(d => words.every(w => d.text.includes(w)) && Object.entries(S.f).every(([k, v]) => (Array.isArray(v) ? d[k] != null && (v[0] == null || d[k] >= v[0]) && (v[1] == null || d[k] <= v[1]) : d[k] === v)));
+  // Lo que no tiene dato va siempre al final.
+  shown.sort((a, b) => {
+    const x = a[S.sort], y = b[S.sort];
+    if (x == null || y == null) return (x == null) - (y == null) || b.n - a.n;
+    return (typeof x === 'string' ? x.localeCompare(y, 'es') : x - y) * S.dir || b.n - a.n;
+  });
+}
+const sum = (list, k) => list.reduce((t, d) => t + (d[k] || 0), 0);
+const best = k => shown.filter(d => d[k] != null).sort((a, b) => b[k] - a[k])[0];
+
+// ---------- Cabecera ----------
+function drawStats() {
+  const long = best('km'), climb = best('up'), high = best('high'), h = sum(shown, 'time');
+  const stat = (n, unit, label, d) => { const e = el(d ? 'button' : 'div', 'stat', el('b', '', n, unit ? el('small', '', ' ' + unit) : null), el('span', '', label)); if (d) e.onclick = () => open(d); return e; };
+  $('stats').replaceChildren(
+    stat(n0.format(sum(shown, 'km')), 'km', `en ${n0.format(shown.length)} ${shown.length === 1 ? 'salida' : 'salidas'}`), stat(n0.format(sum(shown, 'up')), 'm', 'subidos en total'), stat(n0.format(h / 60), 'h', 'sobre la bici'),
+    stat(long ? nf.format(long.km) : '–', long && 'km', 'la más larga', long), stat(climb ? n0.format(climb.up) : '–', climb && 'm', 'la de más desnivel', climb), stat(high ? n0.format(high.high) : '–', high && 'm', 'el punto más alto', high));
+  const dates = shown.map(d => d.date).sort(), o = { month: 'long', year: 'numeric' };
+  $('span').textContent = !dates.length ? '' : dates[0] === dates.at(-1) ? day(dates[0]) : `De ${day(dates[0], o)} a ${day(dates.at(-1), o)}`;
+}
+// Una cordillera: cada pico es una salida y su altura, los metros subidos.
+function drawProfile() {
+  const list = [...shown].sort((a, b) => a.n - b.n), box = $('profileBox'), left = 52, top = 26, H = 170, s = $('profile');
+  const step = list.length ? Math.max(box.clientWidth > 760 ? 4 : 9, Math.min(60, (box.clientWidth - left - 12) / list.length)) : 0, W = Math.max(box.clientWidth, left + 12 + step * list.length);
+  const top1 = Math.max(0, ...list.map(d => d.up || 0)), unit = top1 > 1200 ? 1000 : top1 > 600 ? 500 : top1 > 240 ? 200 : 100, max = Math.max(unit, Math.ceil(top1 / unit) * unit), y = m => top + H - m / max * H, half = Math.max(step < 6 ? 7 : 12, step * 1.25);
+  s.setAttribute('width', W); s.setAttribute('height', top + H + 8); s.replaceChildren();
+  const g0 = svg('linearGradient', { id: 'monte', gradientUnits: 'userSpaceOnUse', x1: 0, x2: 0, y1: top, y2: top + H });
+  g0.append(svg('stop', { offset: 0, 'stop-color': '#ffd27a' }), svg('stop', { offset: .45, 'stop-color': '#f58a33' }), svg('stop', { offset: 1, 'stop-color': '#3d8a4f' }));
+  s.append(el('div'), g0); s.firstChild.remove();
+  for (let m = 0; m <= max; m += unit) s.append(svg('line', { class: 'grid', x1: left, x2: W, y1: y(m), y2: y(m) }));
+  const axis = svg('g', { class: 'axis' }), hits = svg('g'), marks = svg('g'); let year = '', lastX = -99;
+  list.forEach((d, i) => {
+    const x = left + 6 + step * (i + .5);
+    if (d.year !== year) {
+      year = d.year; const a = x - step / 2;
+      marks.append(svg('line', { class: 'year', x1: a, x2: a, y1: 6, y2: top + H }));
+      if (a - lastX > 40) { marks.append(svg('text', { x: a + 5, y: 16 }, year)); lastX = a; }
+    }
+    const p = svg('path', { class: 'peak', 'data-n': d.n, d: `M${x - half} ${top + H}L${x} ${y(d.up || 0)}L${x + half} ${top + H}Z` });
+    s.append(p);
+    const r = svg('rect', { class: 'hit', x: x - step / 2, y: top, width: step, height: H + 8, fill: 'transparent' });
+    r.addEventListener('pointerenter', () => p.classList.add('on')); r.addEventListener('pointerleave', () => p.classList.remove('on'));
+    hover(r, d, `${val(d, 'up')} de subida · ${val(d, 'km')}`); hits.append(r);
+  });
+  for (let m = 0; m <= max; m += unit) axis.append(svg('text', { x: left - 8, y: y(m) + (m ? 4 : 0), 'text-anchor': 'end' }, n0.format(m) + ' m'));
+  s.append(marks, axis, hits);
+  box.onscroll = () => axis.setAttribute('transform', `translate(${box.scrollLeft} 0)`);
+  box.scrollLeft = W; box.onscroll();
+}
+function hover(node, d, extra) {
+  const tip = $('tip');
+  node.addEventListener('pointermove', ev => {
+    if (ev.pointerType === 'touch') return;
+    tip.replaceChildren(el('b', '', d.name), el('div', '', `${day(d.date)} · ${d.type}`), el('div', '', extra));
+    tip.hidden = false;
+    tip.style.left = Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
+    tip.style.top = (ev.clientY + 18 + tip.offsetHeight > innerHeight ? ev.clientY - tip.offsetHeight - 12 : ev.clientY + 18) + 'px';
+  });
+  node.addEventListener('pointerleave', () => { tip.hidden = true; });
+  node.addEventListener('click', () => { tip.hidden = true; open(d); });
+}
+
+// ---------- Vistas ----------
+const COLS = [['n', 'Fecha'], ['name', 'Ruta'], ['km', 'Distancia', 'r'], ['up', 'Desnivel', 'r'], ['time', 'Tiempo', 'r wide'], ['speed', 'Media', 'r wide'], ['top', 'Máxima', 'r wide'], ['hr', 'Pulso', 'r wide'], ['kcal', 'Calorías', 'r wide']];
+const PAGE = 60;
+function table(list, sortable = true) {
+  const head = el('tr'), body = el('tbody'), max = Math.max(1, ...all.map(d => d.up || 0));
+  for (const [k, label, cls] of COLS) {
+    const b = el('button', '', label + (S.sort === k ? (S.dir > 0 ? ' ↑' : ' ↓') : '')), th = el('th', cls || '', b);
+    if (S.sort === k) th.setAttribute('aria-sort', S.dir > 0 ? 'ascending' : 'descending');
+    b.onclick = () => { if (S.sort === k) S.dir *= -1; else { S.sort = k; S.dir = k === 'name' ? 1 : -1; } draw(); };
+    head.append(th);
+  }
+  const row = d => {
+    const fill = el('i'), r = el('tr'); fill.style.width = (d.up || 0) / max * 100 + '%';
+    r.append(el('td', '', day(d.date, { day: 'numeric', month: 'short', year: '2-digit' })), el('td', '', el('button', 'link', d.name), el('div', 'muted', d.type)), el('td', 'r', val(d, 'km')), el('td', 'r', el('span', 'gauge', fill), val(d, 'up')), ...['time', 'speed', 'top', 'hr', 'kcal'].map(k => el('td', 'r wide', val(d, k))));
+    r.onclick = () => open(d);
+    return r;
+  };
+  return el('div', '', el('div', 'tableBox', el('table', '', el('thead', '', head), body)), more(list, body, row));
+}
+// Con cientos de salidas, se pintan por tandas.
+function more(list, box, make) {
+  let i = 0; const b = el('button', 'btn more');
+  const next = () => { box.append(...list.slice(i, i + PAGE).map(make)); i += PAGE; b.hidden = i >= list.length; b.textContent = `Ver más (quedan ${list.length - i})`; };
+  b.onclick = next; next(); return b;
+}
+const stats = list => `${n0.format(list.length)} · ${n0.format(sum(list, 'km'))} km · ${n0.format(sum(list, 'up'))} m`;
+const VIEWS = {
+  list: () => [table(shown)],
+  cards: () => {
+    const box = el('div', 'cards');
+    return [box, more(shown, box, d => {
+      const c = el('button', 'card', el('strong', '', d.name), el('span', 'deep', nf.format(d.km), el('small', '', ' km')), el('span', 'muted', d.type), el('span', 'muted', day(d.date)),
+        el('span', 'facts', ...[d.up != null ? `Subida ${val(d, 'up')}` : null, val(d, 'time'), d.speed != null ? val(d, 'speed') : null, d.hr != null ? val(d, 'hr') : null].filter(Boolean).map(t => el('span', '', t))));
+      c.onclick = () => open(d); return c;
+    })];
+  },
+  groups: () => {
+    const map = new Map();
+    for (const d of shown) { const k = d[S.group] || 'Sin dato'; map.set(k, [...(map.get(k) || []), d]); }
+    const by = ORDER[S.group], groups = [...map].sort(S.group === 'year' ? (a, b) => b[0].localeCompare(a[0]) : by ? (a, b) => (a[0] === 'Sin dato') - (b[0] === 'Sin dato') || by(a[0]) - by(b[0]) : (a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0], 'es')), top = Math.max(1, ...groups.map(g => sum(g[1], 'km')));
+    const box = el('div');
+    return [select('Agrupar por', GROUPS, 'group'), box, more(groups, box, ([name, list]) => {
+      const fill = el('i'), g = el('details', 'group'); fill.style.width = sum(list, 'km') / top * 100 + '%';
+      g.append(el('summary', '', el('b', '', name), el('div', 'track', fill), el('span', 'sum', stats(list))));
+      g.addEventListener('toggle', () => { if (g.open && !g.querySelector('table')) g.append(table(list)); });
+      return g;
+    })];
+  },
+  // Kilómetros de cada mes: cuanto más oscuro, más.
+  months: () => {
+    const years = [...new Set(shown.map(d => d.year))].sort().reverse(), cell = (y, m) => shown.filter(d => d.year === y && (m == null || Number(d.date.slice(5, 7)) === m + 1)), top = Math.max(1, ...years.flatMap(y => MONTHS.map((_, m) => sum(cell(y, m), 'km'))));
+    const body = el('tbody', '', ...years.map(y => el('tr', '', el('th', '', y), ...MONTHS.map((name, m) => {
+      const list = cell(y, m), km = sum(list, 'km'), td = el('td');
+      if (!list.length) return td;
+      const b = el('button', 'cell', n0.format(km)), k = km / top; b.style.setProperty('--k', Math.round(12 + k * 88) + '%'); if (k > .75) b.classList.add('dark');
+      b.setAttribute('aria-label', `${name} de ${y}: ${n0.format(km)} km en ${list.length} salidas`); b.title = `${name[0].toUpperCase() + name.slice(1)} de ${y}: ${stats(list).replace(' ·', ' salidas ·')}`;
+      b.onclick = () => { S.f.year = y; S.f.month = name[0].toUpperCase() + name.slice(1); S.view = 'list'; syncFilters(); draw(); };
+      td.append(b); return td;
+    }), el('td', 'r total', n0.format(sum(cell(y), 'km')) + ' km'))));
+    return [el('p', 'muted lead', 'Kilómetros por mes. Pulsa un mes para ver sus salidas.'), el('div', 'tableBox', el('table', 'heat', el('thead', '', el('tr', '', el('th'), ...MONTHS.map(m => el('th', '', m.slice(0, 3))), el('th', 'r', 'Total'))), body))];
+  },
+  plot: () => {
+    const names = Object.fromEntries(Object.entries(NUMS).map(([k, v]) => [k, v[0]])), s = svg('svg', { id: 'scatter', role: 'img', 'aria-label': `${names[S.y]} según ${names[S.x]}` }), box = el('div', 'plot', el('div', 'axes', select('Horizontal', names, 'x'), select('Vertical', names, 'y')), s);
+    const list = shown.filter(d => d[S.x] != null && d[S.y] != null), miss = shown.length - list.length;
+    if (miss) box.append(el('p', 'muted', `${miss} ${miss === 1 ? 'salida no aparece porque le falta' : 'salidas no aparecen porque les falta'} alguno de estos datos.`));
+    requestAnimationFrame(() => {
+      const W = s.clientWidth, H = Math.max(280, Math.min(460, W * .55)), L = 54, B = 44, T = 26;
+      s.setAttribute('viewBox', `0 0 ${W} ${H}`); s.setAttribute('height', H);
+      if (!list.length) return;
+      const scale = k => { const v = list.map(d => d[k]), lo = Math.min(...v), hi = Math.max(...v), raw = (hi - lo || 1) / 5, p = 10 ** Math.floor(Math.log10(raw)), st = [1, 2, 5, 10].find(m => m * p >= raw) * p; return { lo: Math.floor(lo / st) * st, hi: Math.ceil((hi + st * .01) / st) * st, st }; };
+      const X = scale(S.x), Y = scale(S.y), px = v => L + (v - X.lo) / (X.hi - X.lo) * (W - L - 14), py = v => H - B - (v - Y.lo) / (Y.hi - Y.lo) * (H - B - T);
+      for (let v = X.lo; v <= X.hi + 1e-9; v += X.st) s.append(svg('text', { x: px(v), y: H - B + 18, 'text-anchor': 'middle' }, nf.format(v)));
+      for (let v = Y.lo; v <= Y.hi + 1e-9; v += Y.st) s.append(svg('line', { class: 'grid', x1: L, x2: W - 14, y1: py(v), y2: py(v) }), svg('text', { x: L - 8, y: py(v) + 4, 'text-anchor': 'end' }, nf.format(v)));
+      s.append(svg('text', { x: W - 14, y: H - 6, 'text-anchor': 'end' }, `${names[S.x]} (${NUMS[S.x][1]}) →`), svg('text', { x: 4, y: 13 }, `↑ ${names[S.y]} (${NUMS[S.y][1]})`));
+      for (const d of list) { const c = svg('circle', { cx: px(d[S.x]), cy: py(d[S.y]), r: 6 }); hover(c, d, `${names[S.x]}: ${val(d, S.x)} · ${names[S.y]}: ${val(d, S.y)}`); s.append(c); }
+    });
+    return [box];
+  },
+};
+function select(label, options, key) {
+  const s = el('select', '', ...Object.entries(options).map(([k, t]) => new Option(t, k, false, S[key] === k)));
+  s.onchange = () => { S[key] = s.value; draw(); };
+  const l = el('label', 'muted', label + ' ', s);
+  if (key === 'group') { l.style.display = 'block'; l.style.marginBottom = '12px'; }
+  return l;
+}
+
+// ---------- Filtros ----------
+function buildFilters() {
+  $('filters').replaceChildren(...PICKS.map(k => {
+    const count = new Map(); for (const d of all) if (d[k]) count.set(d[k], (count.get(d[k]) || 0) + 1);
+    const by = ORDER[k], s = el('select', '', new Option('Todos', ''), ...[...count].sort(k === 'year' ? (a, b) => b[0].localeCompare(a[0]) : by ? (a, b) => by(a[0]) - by(b[0]) : (a, b) => a[0].localeCompare(b[0], 'es')).map(([v, n]) => new Option(`${v} (${n})`, v)));
+    s.dataset.k = k; s.onchange = () => { if (s.value) S.f[k] = s.value; else delete S.f[k]; draw(); };
+    return el('label', '', GROUPS[k], s);
+  }), ...RANGES.map(k => {
+    const inputs = ['Mín.', 'Máx.'].map((p, i) => {
+      const x = el('input'); x.type = 'number'; x.placeholder = p; x.step = 'any'; x.dataset.k = k; x.setAttribute('aria-label', `${NUMS[k][0]}, ${i ? 'máximo' : 'mínimo'}`);
+      x.oninput = () => { const v = inputs.map(e => (e.value === '' ? null : Number(e.value))); if (v.every(e => e == null)) delete S.f[k]; else S.f[k] = v; draw(); };
+      return x;
+    });
+    return el('label', '', `${NUMS[k][0]} (${NUMS[k][1]})`, el('span', 'pair', ...inputs));
+  }));
+}
+function syncFilters() { for (const s of $('filters').querySelectorAll('select')) s.value = S.f[s.dataset.k] || ''; }
+function clear(k) {
+  if (k) delete S.f[k]; else { S.f = {}; S.q = $('q').value = ''; }
+  for (const e of $('filters').querySelectorAll('[data-k]')) if (!k || e.dataset.k === k) e.value = '';
+  draw();
+}
+function drawActive() {
+  const items = Object.entries(S.f).map(([k, v]) => {
+    const text = Array.isArray(v) ? `${NUMS[k][0]}: ${v[0] == null ? `hasta ${v[1]}` : v[1] == null ? `desde ${v[0]}` : `${v[0]}–${v[1]}`} ${NUMS[k][1]}` : `${GROUPS[k]}: ${v}`;
+    const b = el('button', 'pill', text + ' ✕'); b.setAttribute('aria-label', 'Quitar filtro ' + text); b.onclick = () => clear(k); return b;
+  });
+  const reset = el('button', 'btn', 'Quitar todo'); reset.onclick = () => clear();
+  $('active').replaceChildren(...(items.length || S.q ? [`${shown.length} de ${all.length}`, ...items, reset] : []));
+  $('active').hidden = !items.length && !S.q;
+  $('toggle').textContent = items.length ? `Filtros (${items.length})` : 'Filtros';
+}
+
+// ---------- Ficha ----------
+function open(d) {
+  const i = shown.indexOf(d), sheet = $('sheet');
+  const go = (label, j) => { const b = el('button', '', label); b.disabled = !shown[j]; b.onclick = () => open(shown[j]); return b; };
+  const close = el('button', '', 'Cerrar'); close.onclick = () => sheet.close();
+  const h = el('h2', '', d.name); h.id = 'sheetTitle';
+  const block = (name, rows) => { const r = rows.filter(x => x[1] && x[1] !== '–'); return r.length ? el('section', '', el('h3', '', name), el('dl', '', ...r.flatMap(([a, b]) => [el('dt', '', a), el('dd', '', b)]))) : null; };
+  const big = (n, t) => el('div', '', el('b', '', n), el('span', '', t)), m = k => (d[k] == null ? '' : n0.format(d[k]) + ' m');
+  sheet.replaceChildren(
+    el('div', 'head', el('div', 'nav', go('← Anterior', i - 1), go('Siguiente →', i + 1), close), h, el('p', '', `${day(d.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, a las ${d.clock} · ${d.type}`),
+      el('div', 'big', big(val(d, 'km'), 'distancia'), d.up != null ? big(val(d, 'up'), 'de subida') : null, big(val(d, 'time'), 'tiempo'), d.speed != null ? big(val(d, 'speed'), 'de media') : null)),
+    el('div', 'body',
+      block('Recorrido', [['Subida', m('up')], ['Bajada', m('down')], ['Punto más bajo', m('low')], ['Punto más alto', m('high')], ['Dureza', d.steep == null ? '' : `${nf.format(d.steep)} m por km`]]),
+      block('Ritmo', [['Velocidad media', val(d, 'speed')], ['Velocidad máxima', val(d, 'top')], ['En movimiento', val(d, 'moving')], ['Con paradas', val(d, 'total')]]),
+      block('Esfuerzo', [['Calorías', d.kcal == null ? '' : n0.format(d.kcal) + ' kcal'], ['Pulso medio', val(d, 'hr')], ['Pulso máximo', val(d, 'hrMax')], ['Respiración', d.breath == null ? '' : `${d.breath} por minuto`]]),
+      block('Temperatura', [['Mínima', val(d, 'tMin')], ['Máxima', val(d, 'tMax')]])));
+  document.querySelectorAll('.peak.on').forEach(p => p.classList.remove('on'));
+  document.querySelector(`.peak[data-n="${d.n}"]`)?.classList.add('on');
+  if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = 0;
+}
+$('sheet').onclick = ev => { if (ev.target === $('sheet')) $('sheet').close(); };
+$('sheet').onclose = () => document.querySelectorAll('.peak.on').forEach(p => p.classList.remove('on'));
+
+// ---------- Arranque ----------
+function draw() {
+  filter(); save(); drawStats(); drawProfile(); drawActive();
+  for (const b of $('views').children) b.setAttribute('aria-pressed', b.dataset.v === S.view);
+  $('sort').value = S.sort;
+  $('dir').textContent = S.dir > 0 ? '↑' : '↓';
+  $('dir').setAttribute('aria-label', S.dir > 0 ? 'Orden ascendente; cambiar' : 'Orden descendente; cambiar');
+  document.querySelector('.sort').hidden = S.view === 'plot' || S.view === 'months';
+  $('view').replaceChildren(...(shown.length ? VIEWS[S.view]() : [el('div', 'empty', 'Ninguna salida cumple estos filtros. Quita alguno para ver más.')]));
+}
+function start(list) { all = list; $('import').hidden = true; $('app').hidden = $('profileBox').hidden = false; S.f = {}; buildFilters(); draw(); }
+$('sort').append(...Object.entries(SORTS).map(([k, t]) => new Option('Ordenar por ' + t.toLowerCase(), k)));
+$('sort').onchange = () => { S.sort = $('sort').value; S.dir = S.sort === 'name' ? 1 : -1; draw(); };
+$('dir').onclick = () => { S.dir *= -1; draw(); };
+$('q').oninput = () => { S.q = $('q').value; draw(); };
+$('views').onclick = ev => { const v = ev.target.dataset.v; if (v) { S.view = v; draw(); } };
+$('toggle').onclick = () => { const f = $('filters'); f.hidden = !f.hidden; $('toggle').setAttribute('aria-expanded', !f.hidden); };
+let wide = innerWidth;
+addEventListener('resize', () => { if (innerWidth !== wide && all.length) { wide = innerWidth; drawProfile(); if (S.view === 'plot') draw(); } });
+$('file').onchange = async () => {
+  const f = $('file').files[0]; if (!f) return;
+  const text = await f.text(), list = read(text);
+  if (!list) { $('importError').textContent = 'Ese archivo no es la lista de bici de Garmin Connect. Expórtala con Garmin en español.'; return; }
+  $('importError').textContent = ''; store.set('bici_garmin', text); start(list); $('change').hidden = false;
+};
+const ask = again => { $('app').hidden = $('profileBox').hidden = true; $('import').hidden = false; $('keep').hidden = !again; };
+$('change').onclick = () => { ask(true); scrollTo(0, 0); };
+$('keep').onclick = () => { $('import').hidden = true; $('app').hidden = $('profileBox').hidden = false; draw(); };
+(async () => {
+  let list = null;
+  // En el portátil lo entrega el programa de Oaky; en el teléfono se carga el archivo una vez.
+  if (location.hostname === 'localhost') list = read(await fetch('/bici.csv').then(r => (r.ok ? r.text() : ''), () => ''));
+  if (!list) { list = read(store.get('bici_garmin')); $('change').hidden = !list; }
+  if (list) start(list); else ask(false);
+})();
+})();
+</script>
+</body>
+</html>

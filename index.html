@@ -31,6 +31,7 @@
     <div class="apps">
       <button id="wing" class="app" aria-label="Viento para wing"><img src="wing-192.png" alt="" width="64" height="64"><span>Viento</span></button>
       <button id="dive" class="app" aria-label="Mis inmersiones"><img src="buceo-192.png" alt="" width="64" height="64"><span>Buceo</span></button>
+      <button id="bike" class="app" aria-label="Mis rutas en bici"><img src="bici-192.png" alt="" width="64" height="64"><span>Bici</span></button>
     </div>
   </div>
   <div id="tools">
@@ -65,9 +66,14 @@
   <p class="note">Mediana de cuatro modelos (ECMWF, ICON, GFS y ARPEGE). Datos de <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. Es una previsión: antes de entrar al agua, mira una estación real y el estado de la playa.</p>
 </dialog>
 
-<dialog id="dives" aria-label="Mis inmersiones">
-  <div class="divesHead"><button id="divesClose">Cerrar</button></div>
-  <iframe id="divesPage" title="Mis inmersiones"></iframe>
+<dialog id="dives" class="logbook" aria-label="Mis inmersiones">
+  <div class="logbookHead"><button>Cerrar</button></div>
+  <iframe title="Mis inmersiones" data-src="buceo.html"></iframe>
+</dialog>
+
+<dialog id="bikes" class="logbook" aria-label="Mis rutas en bici">
+  <div class="logbookHead"><button>Cerrar</button></div>
+  <iframe title="Mis rutas en bici" data-src="bici.html"></iframe>
 </dialog>
 
 <dialog id="settings">

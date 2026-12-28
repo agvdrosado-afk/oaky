@@ -59,14 +59,15 @@ button.event:hover { border-color: var(--accent); }
 .voice { margin-top: 10px; color: var(--soft); font-size: 15px; }
 select { font: inherit; margin-left: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); }
 dialog { max-width: 560px; width: calc(100% - 32px); padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); }
-#dives { width: calc(100% - 24px); max-width: 1240px; height: calc(100% - 24px); max-height: none; padding: 0; border: 0; overflow: hidden; background: #2f9fc4; }
-#dives[open] { display: flex; flex-direction: column; }
-.divesHead { display: flex; justify-content: flex-end; padding: 8px 12px 0; }
-.divesHead button { padding: 5px 14px; border-color: #ffffff80; background: #0b4d78; color: #fff; }
-#divesPage { flex: 1; width: 100%; border: 0; }
-/* Esa página ya tiene su propio tamaño para móvil: se anula la ampliación de Oaky (1.15). */
-.phone #divesPage { zoom: .87; }
-.phone #dives { width: 100%; height: 100%; max-width: none; margin: 0; border-radius: 0; }
+.logbook { width: calc(100% - 24px); max-width: 1240px; height: calc(100% - 24px); max-height: none; padding: 0; border: 0; overflow: hidden; background: #2f9fc4; }
+#bikes { background: #1f7a4c; }
+.logbook[open] { display: flex; flex-direction: column; }
+.logbookHead { display: flex; justify-content: flex-end; padding: 8px 12px 0; }
+.logbookHead button { padding: 5px 14px; border-color: #ffffff80; background: rgb(0 0 0 / .45); color: #fff; }
+.logbook iframe { flex: 1; width: 100%; border: 0; }
+/* Estas páginas ya tienen su propio tamaño para móvil: se anula la ampliación de Oaky (1.15). */
+.phone .logbook iframe { zoom: .87; }
+.phone .logbook { width: 100%; height: 100%; max-width: none; margin: 0; border-radius: 0; }
 #wind { max-width: 640px; padding: 20px; }
 .windHead { display: flex; justify-content: space-between; align-items: center; }
 .windHead h2 { margin: 0; }

@@ -320,7 +320,8 @@ async function handle(phrase) {
     const i = ORDER.findIndex(r => r.test(f));
     if (i >= 0 && choices.events[i]) return choices.pick(choices.events[i]);
   }
-  if (/^(?:(?:abre|abreme|muestra|muestrame|ensename|ver|quiero ver|mira) )?(?:(?:mis?|las?|el) )*(?:inmersiones|inmersion|logbook|diario de buceo)$/.test(f)) { reset(); return openDives(); }
+  const book = /^(?:(?:abre|abreme|muestra|muestrame|ensename|ver|quiero ver|mira) )?(?:(?:mis?|las?|el) )*(?:(inmersiones|inmersion|logbook|diario de buceo)|(?:rutas|salidas|sesiones|entrenamientos)(?: (?:en|de|con) (?:la )?(?:bici|bicicleta))?|bici|bicicleta|ciclismo)$/.exec(f);
+  if (book) { reset(); return openLogbook(book[1] ? 'dives' : 'bikes'); }
   if (/\b(?:viento|spots?)\b/.test(f) && /^(?:que|como|donde|hay|hace|hara|va a|dime|dame|mira|abre|muestra|muestrame|ensename|prediccion|prevision|informe|viento|el viento)\b/.test(f)) {
     reset();
     return openWind(/\bpasado manana\b/.test(f) ? 2 : /\bmanana\b/.test(f) ? 1 : 0);
@@ -672,15 +673,17 @@ $('wing').onclick = () => { if (rec) rec.cancel(); quiet(); openWind(0); };
 $('windClose').onclick = () => $('wind').close();
 $('wind').onclose = quiet;
 
-// ---------- Buceo ----------
-function openDives() {
+// ---------- Buceo y bici ----------
+function openLogbook(id) {
   if (rec) rec.cancel();
   quiet();
-  if (!$('divesPage').getAttribute('src')) $('divesPage').src = 'buceo.html';
-  $('dives').showModal();
+  const box = $(id), page = box.querySelector('iframe');
+  if (!page.src) page.src = page.dataset.src;   // se carga la primera vez que se abre
+  box.querySelector('button').onclick = () => box.close();
+  box.showModal();
 }
-$('dive').onclick = openDives;
-$('divesClose').onclick = () => $('dives').close();
+$('dive').onclick = () => openLogbook('dives');
+$('bike').onclick = () => openLogbook('bikes');
 
 // Arrastrar a Oaky lo gira; solo un clic limpio (o el teclado) empieza a escuchar.
 $('mic').onclick = ev => { if (!ev.detail || !oaky.arrastrado()) listen(); };
