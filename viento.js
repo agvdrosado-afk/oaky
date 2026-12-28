@@ -305,6 +305,7 @@ export function setupWind(dialog, speak, onChange = () => {}) {
     const mine = ++turn;
     place = only;
     drawLog();
+    onChange();   // recoge lo que se haya apuntado en otro aparato
     if (!dialog.open) dialog.showModal();
     $('#windSummary').textContent = 'Consultando el viento en la costa…';
     $('#windDays').replaceChildren();

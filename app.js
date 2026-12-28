@@ -751,7 +751,7 @@ async function syncAll(force) {
   } catch (e) { if (force) said.push(e.message); else if (e.code === 'clave') $('answer').textContent = e.message; console.warn(e.message); }
   if (driveReady(cal)) {
     try {
-      if (await wingSync(cal)) openWind.changed();
+      await sendWing();
       const { got, empty, ...info } = await driveSync(cal);
       driveInfo = info;
       if (!laptop) { if (got.includes('bici.csv')) reloadLogbook('bikes'); if (got.includes('inmersiones.json')) reloadLogbook('dives'); }
@@ -811,7 +811,30 @@ if (!demo) {
 const openWind = setupWind($('wind'), text => { const old = $('answer').textContent; say(text); $('answer').textContent = old; }, () => sendWing());
 // Tras apuntar o borrar un día, se comparte con los otros aparatos.
 let wingSending = Promise.resolve();
-function sendWing() { if (!demo && driveReady(cal)) wingSending = wingSending.then(() => wingSync(cal)).then(c => { if (c) openWind.changed(); }, e => console.warn(e.message)); }
+function sendWing() {
+  if (demo) { $('shareState').textContent = 'En la demostración no se comparte nada.'; $('shareNow').hidden = true; return wingSending; }
+  if (!driveReady(cal)) {
+    $('shareState').textContent = !cal ? 'Solo en este aparato. Para compartirlos, configura antes Google en Ajustes.' : 'Solo en este aparato: ahora mismo no están compartidos. Pulsa el botón y acepta el permiso de Google.';
+    $('shareNow').hidden = !cal;
+    return wingSending;
+  }
+  $('shareState').textContent = 'Compartiendo…';
+  wingSending = wingSending.then(() => wingSync(cal)).then(changed => {
+    if (changed) openWind.changed(); else $('shareState').textContent = `Al día con tus otros aparatos (${clock(new Date().toISOString())}).`;
+    $('shareNow').hidden = false;
+  }, e => { console.warn(e.message); refresh(); $('shareNow').hidden = false; $('shareState').textContent = 'No se han compartido: ' + (e instanceof AuthNeeded ? 'el permiso de Google ha caducado. Pulsa el botón.' : e.message); });
+  return wingSending;
+}
+$('shareNow').onclick = async () => {
+  try {
+    if (!driveOn()) localStorage.setItem('drive', 'si');
+    if (!driveReady(cal)) { await cal.connect(); refresh(); }
+    if (!driveReady(cal)) { $('shareState').textContent = 'Falta aceptar el permiso de Google Drive: pulsa otra vez y marca esa casilla.'; return; }
+    lastSync = 0;
+    await sendWing();
+    syncAll();
+  } catch (e) { $('shareState').textContent = e.message; }
+};
 
 const dayOf = iso => dayName(new Date(iso + 'T12:00'));
 const knotsText = n => `${Math.round(n)} nudos`;
@@ -969,6 +992,7 @@ $('connect').onclick = async () => {
   try {
     await cal.connect();
     refresh();
+    lastSync = 0;   // recién conectado: se comparte ya, sin esperar
     syncAll();
     const again = retry;
     retry = null;
