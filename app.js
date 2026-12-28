@@ -5,6 +5,9 @@ import { interpretTask, ordinal, taskWords, DONE } from './parser-tareas.js';
 import { interpretMail } from './parser-correo.js';
 import { OutlookMail, DemoMail, mailReturnUrl, spokenBody } from './correo.js';
 import { setupWind } from './viento.js';
+import { read as readRides } from './bici-datos.js';
+import { laptop, garminStatus, garminConnect, garminSync, garminForget, garminText, driveOn, driveReady, driveSync } from './sincro.js';
+import { askLog, answerLog, logTitle, logFacts } from './preguntas.js';
 import { crearOaky } from './oaky.js';
 
 const $ = id => document.getElementById(id);
@@ -322,6 +325,10 @@ async function handle(phrase) {
   }
   const book = /^(?:(?:abre|abreme|muestra|muestrame|ensename|ver|quiero ver|mira) )?(?:(?:mis?|las?|el) )*(?:(inmersiones|inmersion|logbook|diario de buceo)|(?:rutas|salidas|sesiones|entrenamientos)(?: (?:en|de|con) (?:la )?(?:bici|bicicleta))?|bici|bicicleta|ciclismo)$/.exec(f);
   if (book) { reset(); return openLogbook(book[1] ? 'dives' : 'bikes'); }
+  if (/^(?:actualiza|sincroniza)(?:r|me)?(?: (?:(?:mis?|las?|los|el|en|de|con|y) )*(?:rutas|bici|bicicleta|garmin|inmersiones|buceo|movil|telefono|datos|todo|drive))*$/.test(f)) { reset(); return guarded(async () => say(await syncAll(true)), () => handle(phrase)); }
+  // Preguntas sobre la bici y el buceo: "cuántos kilómetros hice en mayo", "mi inmersión más profunda"…
+  const logQuestion = askLog(phrase, new Date(), lastLog);
+  if (logQuestion) { reset(); return answerLogbook(logQuestion); }
   if (/\b(?:viento|spots?)\b/.test(f) && /^(?:que|como|donde|hay|hace|hara|va a|dime|dame|mira|abre|muestra|muestrame|ensename|prediccion|prevision|informe|viento|el viento)\b/.test(f)) {
     reset();
     return openWind(/\bpasado manana\b/.test(f) ? 2 : /\bmanana\b/.test(f) ? 1 : 0);
@@ -650,7 +657,7 @@ async function returnFromMail() {
 }
 // ---------- Conexión y ajustes ----------
 function refresh() {
-  $('connect').hidden = demo || !cal || (cal.connected && !cal.needTasks);
+  $('connect').hidden = demo || !cal || (cal.connected && !cal.needTasks && !(driveOn() && !cal.token.drive));
   $('connectMail').hidden = demo || !mail || mail.connected;
   const state = x => (x.connected ? 'conectado' : 'sin conectar');
   $('status').textContent = demo ? 'Modo demostración: datos inventados' : !cal && !mail ? 'Sin configurar'
@@ -662,9 +669,84 @@ function openSettings(part) {
   $('mailOff').hidden = !mailId;
   $('setMail').open = part === 'mail';
   $('setCalendar').open = part !== 'mail';
+  showSync();
   $('clientId').value = clientId;
   $('idError').textContent = '';
   if (!$('settings').open) $('settings').showModal();
+}
+
+// ---------- Garmin y Drive ----------
+let garminOn = false;
+let lastSync = 0;
+const clock = iso => (iso ? new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)) : '');
+// Portátil: Garmin → este ordenador → Drive. Teléfono: Drive → este teléfono. Con force avisa de todo; si no, trabaja en silencio.
+async function syncAll(force) {
+  if (demo || (!force && Date.now() - lastSync < 5 * 60000)) return '';
+  lastSync = Date.now();
+  const said = [];
+  try {
+    if (laptop) {
+      const s = await garminStatus();
+      garminOn = s.connected;
+      if (garminOn && (force || !s.last || Date.now() - new Date(s.last) > 30 * 60000)) {
+        const r = await garminSync();
+        if (r.nuevas || r.cambiadas || r.borradas) reloadLogbook('bikes');
+        said.push(garminText(r));
+      } else if (force && !garminOn) said.push('Falta la clave de Garmin. Se pone en Ajustes, «Bici, buceo y móvil».');
+    }
+  } catch (e) { if (force) said.push(e.message); else if (e.code === 'clave') $('answer').textContent = e.message; console.warn(e.message); }
+  if (driveReady(cal)) {
+    try {
+      const { got, empty } = await driveSync(cal);
+      if (!laptop) { if (got.includes('bici.csv')) reloadLogbook('bikes'); if (got.includes('inmersiones.json')) reloadLogbook('dives'); }
+      said.push(laptop ? 'Todo está listo para tus otros aparatos.' : got.length ? 'He recibido los datos nuevos del portátil.' : empty ? 'El portátil todavía no ha compartido nada.' : 'Este teléfono ya está al día.');
+    } catch (e) { if (force) { if (e instanceof AuthNeeded) throw e; said.push(e.message); } console.warn(e.message); }
+  } else if (force) {
+    if (driveOn()) { if (cal) throw new AuthNeeded(); } else if (!laptop) said.push('Para recibir los datos del portátil, activa «Compartir por mi Google Drive» en Ajustes, «Bici, buceo y móvil».');
+  }
+  showSync();
+  return said.join(' ');
+}
+function reloadLogbook(id) {
+  const page = $(id).querySelector('iframe');
+  if ($(id).open) page.contentWindow.location.reload(); else page.removeAttribute('src');
+}
+async function showSync() {
+  $('garminBox').hidden = !laptop;
+  $('driveOn').checked = driveOn();
+  $('driveWhat').textContent = laptop ? 'Deja tus rutas y tus inmersiones en una carpeta oculta de tu Google Drive, para que lleguen al teléfono. Oaky no puede ver el resto de tu Drive.' : 'Recoge las rutas y las inmersiones que el portátil deja en una carpeta oculta de tu Google Drive. Oaky no puede ver el resto de tu Drive.';
+  const at = localStorage.getItem('drive_hora');
+  $('driveState').textContent = !driveOn() ? '' : !driveReady(cal) ? 'Falta pulsar Conectar y aceptar el permiso de Drive.' : at ? 'Última vez: ' + clock(at) + '.' : '';
+  if (!laptop || demo) return;
+  try {
+    const s = await garminStatus();
+    garminOn = s.connected;
+    $('garminState').textContent = garminOn ? `Conectado. Última actualización: ${clock(s.last)}.` : '';
+  } catch (e) { $('garminState').textContent = e.message; }
+  $('garminNow').hidden = $('garminOff').hidden = !garminOn;
+}
+const garminDo = async (work, waiting) => {
+  for (const id of ['garminSave', 'garminNow', 'garminOff']) $(id).disabled = true;
+  $('garminState').textContent = waiting;
+  let text;
+  try { text = await work(); } catch (e) { text = e.message; }
+  await showSync();
+  if (text) $('garminState').textContent = text;
+  for (const id of ['garminSave', 'garminNow', 'garminOff']) $(id).disabled = false;
+};
+$('garminForm').onsubmit = ev => {
+  ev.preventDefault();
+  const key = $('garminKey').value.trim();
+  if (demo || !key) return;
+  garminDo(async () => { const r = await garminConnect(key); $('garminKey').value = ''; reloadLogbook('bikes'); if (driveReady(cal)) await driveSync(cal); return garminText(r); }, 'Conectando con Garmin…');
+};
+$('garminNow').onclick = () => garminDo(() => syncAll(true), 'Actualizando…');
+$('garminOff').onclick = () => garminDo(async () => { await garminForget(); return 'Clave quitada de este ordenador. Bórrala también en Garmin Connect.'; }, '');
+$('driveOn').onchange = () => { localStorage.setItem('drive', $('driveOn').checked ? 'si' : 'no'); refresh(); showSync(); };
+if (!demo) {
+  syncAll();
+  setInterval(syncAll, 30 * 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncAll(); });
 }
 
 // ---------- Viento ----------
@@ -678,9 +760,32 @@ function openLogbook(id) {
   if (rec) rec.cancel();
   quiet();
   const box = $(id), page = box.querySelector('iframe');
+  if (!laptop) syncAll();
   if (!page.src) page.src = page.dataset.src;   // se carga la primera vez que se abre
   box.querySelector('button').onclick = () => box.close();
   box.showModal();
+}
+// Los datos se leen al preguntar: en el portátil los da el programa de Oaky; en el teléfono, el archivo ya cargado.
+let lastLog = null;
+async function logData(domain) {
+  const [url, key, parse] = domain === 'bike' ? ['/bici.csv', 'bici_garmin', readRides] : ['/inmersiones.json', 'inmersiones', t => JSON.parse(t)];
+  const open = t => { try { const l = t ? parse(t) : null; return l && l.length ? l : null; } catch { return null; } };
+  const local = location.hostname === 'localhost' ? open(await fetch(url).then(r => (r.ok ? r.text() : ''), () => '')) : null;
+  return local || open(localStorage.getItem(key));
+}
+async function answerLogbook(q) {
+  const { text, items } = answerLog(q, await logData(q.domain));
+  lastLog = q;
+  $('list').replaceChildren(...items.map(d => {
+    const el = document.createElement('div'), t = document.createElement('strong'), s = document.createElement('span');
+    el.className = 'event';
+    el.style.setProperty('--event', q.domain === 'bike' ? '#2a7a40' : '#0b6596');
+    t.textContent = logTitle(q.domain, d);
+    s.textContent = `${dayFmt.format(new Date(d.date + 'T12:00'))} de ${d.date.slice(0, 4)} · ${logFacts(q.domain, d)}`;
+    el.append(t, s);
+    return el;
+  }));
+  say(text);
 }
 $('dive').onclick = () => openLogbook('dives');
 $('bike').onclick = () => openLogbook('bikes');
@@ -706,6 +811,7 @@ $('connect').onclick = async () => {
   try {
     await cal.connect();
     refresh();
+    syncAll();
     const again = retry;
     retry = null;
     if (again) again(); else say('Conectado. ¿Qué necesitas?');

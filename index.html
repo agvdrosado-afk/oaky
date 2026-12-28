@@ -106,6 +106,32 @@
   <button id="mailSave">Guardar</button>
   <button id="mailOff" class="plain">Desconectar el correo</button>
   </details>
+  <details id="setSync" name="ajustes">
+  <summary>Bici, buceo y móvil</summary>
+  <div id="garminBox" hidden>
+    <h3>Traer mis rutas de Garmin</h3>
+    <ol>
+      <li>Entra en <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noopener">Clave API personal</a> de Garmin Connect y pulsa «Crear clave».</li>
+      <li>Lee y acepta las condiciones, y elige cuánto dura. Como mucho, un año.</li>
+      <li>Copia la clave y pégala aquí. Garmin solo la enseña una vez:</li>
+    </ol>
+    <form id="garminForm">
+      <input id="garminKey" type="password" autocomplete="off" aria-label="Clave de Garmin" placeholder="Clave de Garmin">
+      <button id="garminSave">Guardar</button>
+    </form>
+    <p id="garminState" class="note" role="status"></p>
+    <button id="garminNow" class="plain" hidden>Actualizar ahora</button>
+    <button id="garminOff" class="plain" hidden>Quitar la clave</button>
+  </div>
+  <h3>Compartir con mis otros aparatos</h3>
+  <p id="driveWhat"></p>
+  <ol>
+    <li>Activa la <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">API de Google Drive</a> en tu proyecto de Oaky. Solo se hace una vez.</li>
+    <li>Marca esta casilla y pulsa <b>Conectar</b>, arriba en la pantalla de Oaky:</li>
+  </ol>
+  <label><input type="checkbox" id="driveOn"> Compartir por mi Google Drive</label>
+  <p id="driveState" class="note" role="status"></p>
+  </details>
   <div class="row">
     <button id="close" class="plain">Cerrar</button>
     <a href="./?demo">Probar sin conectar</a>

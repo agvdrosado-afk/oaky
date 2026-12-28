@@ -3,6 +3,7 @@ import { addDays, atMinutes, midnight } from './parser.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/calendar.events';
 const TASKS = 'https://www.googleapis.com/auth/tasks';
+const DRIVE = 'https://www.googleapis.com/auth/drive.appdata';   // solo la carpeta oculta de Oaky; se pide si se activa en Ajustes
 const API = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -40,6 +41,7 @@ export class GoogleCalendar {
   }
 
   get connected() { return !!this.token && Date.now() < this.token.expires; }
+  wantDrive() { return localStorage.getItem('drive') === 'si'; }
 
   // Debe llamarse desde un clic: abre la ventana de permiso de Google.
   connect() {
@@ -50,7 +52,7 @@ export class GoogleCalendar {
       }
       google.accounts.oauth2.initTokenClient({
         client_id: this.clientId,
-        scope: `${SCOPE} ${TASKS}`,
+        scope: `${SCOPE} ${TASKS}${this.wantDrive() ? ' ' + DRIVE : ''}`,
         callback: r => {
           if (r.error) return reject(new Error('Google no ha dado permiso: ' + (r.error_description || r.error)));
           if (!google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) {
@@ -58,7 +60,7 @@ export class GoogleCalendar {
           }
           this.needTasks = false;
           // Sin la casilla de tareas, el calendario funciona igual.
-          this.token = { tasks: google.accounts.oauth2.hasGrantedAllScopes(r, TASKS), value: r.access_token, clientId: this.clientId, expires: Date.now() + (r.expires_in - 60) * 1000 };
+          this.token = { tasks: google.accounts.oauth2.hasGrantedAllScopes(r, TASKS), drive: this.wantDrive() && google.accounts.oauth2.hasGrantedAllScopes(r, DRIVE), value: r.access_token, clientId: this.clientId, expires: Date.now() + (r.expires_in - 60) * 1000 };
           localStorage.setItem('token', JSON.stringify(this.token));
           resolve();
         },

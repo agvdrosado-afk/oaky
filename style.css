@@ -102,5 +102,7 @@ details { padding: 10px 0; border-top: 1px solid var(--line); }
 summary { cursor: pointer; font-weight: 600; }
 details + .row { padding-top: 14px; border-top: 1px solid var(--line); }
 code { overflow-wrap: anywhere; padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; }
+details h3 { margin: 16px 0 4px; font-size: 16px; }
+.note { color: var(--soft); font-size: 15px; }
 .error { min-height: 1.5em; margin: 6px 0; color: var(--rec); font-size: 15px; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
