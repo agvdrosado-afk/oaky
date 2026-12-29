@@ -1,11 +1,12 @@
-import { COLORS, joinSpeech, interpret, filterEvents, matchesTime, reschedule, fold, addDays, midnight } from './parser.js';
+import { COLORS, Text, takeWhen, joinSpeech, interpret, filterEvents, matchesTime, reschedule, fold, addDays, midnight } from './parser.js';
 import { GoogleCalendar, DemoCalendar, AuthNeeded } from './calendar.js';
 import { GoogleTasks, DemoTasks } from './tareas.js';
 import { natural } from './natural.js';
 import { interpretTask, ordinal, taskWords, DONE } from './parser-tareas.js';
 import { interpretMail } from './parser-correo.js';
 import { OutlookMail, DemoMail, mailReturnUrl, spokenBody } from './correo.js';
-import { setupWind, allSpots, pastHours } from './viento.js';
+import { interpretWhats, special, contacts, saveContact, dropContact, findContacts, showPhone, chatUrl, webUrl } from './whatsapp.js';
+import { setupWind, allSpots, pastHours, windMessage } from './viento.js';
 import { interpretWing } from './parser-wing.js';
 import { days as wingDays, saveDay, saveSpot, sameDay, dropDay, findSpot, searchSpot, realWind, lessons, describeDay } from './aprender.js';
 import { read as readRides } from './bici-datos.js';
@@ -314,7 +315,8 @@ async function handle(heard) {
   if (busy || !f) return;
   $('text').value = phrase;
   if (pending && YES.test(f)) return confirmPending();
-  if ((pending || choices?.events || choices?.del || choices?.act) && NO.test(f)) { if (pending) misheard(pending.phrase, pending.message); reset(); return say('De acuerdo, no hago nada.'); }
+  if ((pending || choices?.events || choices?.del || choices?.act || choices?.draft) && NO.test(f)) { if (pending) misheard(pending.phrase, pending.message); reset(); return say('De acuerdo, no hago nada.'); }
+  if (choices?.draft && YES.test(f)) return say('Pulsa el botón verde, «Abrir WhatsApp», y después Enviar. El navegador no me deja abrirlo sin que lo toques tú.');
   if (choices?.mails) {
     const gone = pickDelete(f);
     if (gone) return gone.length ? proposeTrash(gone) : say('¿Cuál borro? Di «borra el primero», por ejemplo.');
@@ -333,6 +335,9 @@ async function handle(heard) {
   // Días de wing ya navegados: "hoy en Rules se ha navegado con 5,5 de 1 a 4".
   const wing = interpretWing(heard, new Date(), allSpots());
   if (wing) { reset(); return wing.type === 'error' ? notUnderstood(wing.message) : guarded(() => runWing(wing), () => handle(heard)); }
+  // Mensajes de WhatsApp. Con un correo en pantalla, "responde a…" se refiere al correo.
+  const wa = !(choices?.mails && /^(?:responde|contesta)/.test(f) && !/what|wasa|guasa/.test(f)) && interpretWhats(heard);
+  if (wa) { reset(); return guarded(() => runWhats(wa), () => handle(heard)); }
   phrase = natural(heard);
   f = plain(phrase);
   const chat = smallTalk(f);
@@ -376,7 +381,7 @@ function smallTalk(f) {
   if (/^(?:hola|buenas|buenos dias|buenas tardes|buenas noches|oaky|oye)(?: oaky)?$/.test(f)) return 'Hola. ¿Qué necesitas?';
   if (/^(?:muchas )?gracias(?: oaky)?$/.test(f)) return 'De nada.';
   if (/^(?:olvidalo|dejalo|dejalo estar|nada|da igual|ya esta|no hay problema)$/.test(f)) return 'De acuerdo.';
-  if (/^(?:ayuda|que (?:puedes|sabes) hacer|que (?:te )?puedo (?:decirte|decir|pedirte|pedir)|como (?:funcionas|te hablo))$/.test(f)) return 'Puedo decirte qué tienes en el calendario, apuntar, mover y borrar citas, llevar tus tareas, leer y buscar tu correo de Hotmail, decirte el viento para wing y contarte tus rutas en bici y tus inmersiones. Por ejemplo: «qué tengo mañana», «mañana a las 5 tengo dentista» o «tengo que comprar pan».';
+  if (/^(?:ayuda|que (?:puedes|sabes) hacer|que (?:te )?puedo (?:decirte|decir|pedirte|pedir)|como (?:funcionas|te hablo))$/.test(f)) return 'Puedo decirte qué tienes en el calendario, apuntar, mover y borrar citas, llevar tus tareas, leer y buscar tu correo de Hotmail, prepararte mensajes de WhatsApp, decirte el viento para wing y contarte tus rutas en bici y tus inmersiones. Por ejemplo: «qué tengo mañana», «mañana a las 5 tengo dentista» o «tengo que comprar pan».';
   if (/^(?:que|como) (?:tiempo|temperatura)\b.*\b(?:hace|hara|va a hacer|hay)\b|\b(?:va a llover|llueve|llovera)\b/.test(f)) return 'El tiempo no lo sé, solo el viento. Prueba con «qué viento hace mañana».';
   return null;
 }
@@ -507,6 +512,106 @@ async function read(i) {
     ? `Tienes ${total} ${total === 1 ? 'evento' : 'eventos'} ${when}: ` : `Tienes ${total} ${total === 1 ? 'evento' : 'eventos'}: `;
   say(intro + spoken + more + '.');
 }
+
+// ---------- WhatsApp ----------
+async function runWhats(w) {
+  let text = w.text;
+  const kind = !w.ask && special(text);
+  if (kind) {
+    const f = plain(text), date = takeWhen(new Text(text), new Date()).date;
+    if (kind === 'wind') {
+      const offset = date ? Math.round((date.from - midnight(new Date())) / 864e5) : 0, spot = findSpot(f, allSpots());
+      if (offset < 0 || offset > 3) return say('Del viento solo sé hoy y los tres días siguientes.');
+      text = await windMessage(offset, spot?.name);
+      if (!text) return say('Para ese día ya no quedan horas de luz suficientes.');
+    } else {
+      if (!cal) { openSettings(); return say('Primero hay que configurar el acceso a Google Calendar.'); }
+      const i = interpret('qué tengo ' + f.replace(/^(?:mi|mis|la|las|el|los) /, ''));
+      if (i.type !== 'read') return say('No he entendido qué cita quieres enviar.');
+      // "mi cita de mañana" no busca una cita que se llame así; "la reunión de mañana" sí, y si no la hay, vale cualquiera.
+      const every = await cal.list(i.from, i.to), words = i.words.filter(x => x !== 'cita' && x !== 'evento'), named = filterEvents(every, words), events = (named.length || words.join() !== 'reunion' ? named : every).slice(0, 10);
+      const line = e => `${e.title}: ${describe(e).replace(/^(?:hoy|mañana), /, '')}`;
+      if (!events.length) return say('No encuentro esa cita en el calendario.');
+      if (events.length > 1 && /^(?:mi|la|el) (?!agenda|calendario)/.test(f)) {
+        choices = { draft: true };
+        $('list').replaceChildren(...events.map(e => card(e, () => { reset(); addressDraft(w.who, line(e)); })));
+        return say(`Hay ${events.length} citas. Toca la que quieras enviar.`);
+      }
+      text = events.map(line).join('\n');
+    }
+  }
+  addressDraft(w.who, text);
+}
+function addressDraft(who, text) {
+  const found = who ? findContacts(who) : [];
+  if (found.length > 1) {
+    choices = { draft: true };
+    $('list').replaceChildren(...found.map(c => {
+      const b = document.createElement('button'), n = document.createElement('strong'), p = document.createElement('span');
+      b.className = 'event';
+      n.textContent = c.name; p.textContent = showPhone(c.phone);
+      b.append(n, p);
+      b.onclick = () => { reset(); showDraft(c.name, c.phone, text); };
+      return b;
+    }));
+    return say(`Tengo ${found.length} contactos que se llaman así. Toca el que quieras.`);
+  }
+  showDraft(found[0]?.name || who, found[0]?.phone, text);
+}
+function showDraft(name, phone, text) {
+  choices = { draft: true };
+  const box = document.createElement('div'), to = document.createElement('strong'), area = document.createElement('textarea'), row = document.createElement('div'), go = document.createElement('a'), no = document.createElement('button');
+  box.className = 'draft';
+  to.textContent = phone ? `Para ${name} (${showPhone(phone)})` : name ? `Para ${name}: lo eliges en WhatsApp` : 'Eliges a quién en WhatsApp';
+  area.value = text;
+  area.setAttribute('aria-label', 'Mensaje');
+  area.placeholder = 'Escribe aquí el mensaje';
+  row.className = 'row';
+  go.textContent = 'Abrir WhatsApp';
+  const web = document.createElement('a');
+  web.className = 'web';
+  web.textContent = '¿No se abre? Usar WhatsApp Web';
+  web.target = '_blank';
+  web.rel = 'noopener noreferrer';
+  const link = () => { go.href = chatUrl(phone, area.value.trim()); web.href = webUrl(phone, area.value.trim()); };
+  area.oninput = link;
+  link();
+  no.className = 'plain'; no.textContent = 'Cancelar';
+  no.onclick = () => { reset(); say('De acuerdo, no hago nada.'); };
+  row.append(go, no);
+  box.append(to, area, row, web);
+  $('list').replaceChildren(box);
+  const missing = name && !phone ? ` No tengo el número de ${name}: elígelo en WhatsApp o guárdalo en Ajustes.` : '';
+  say(`${text ? `Mensaje${name ? ` para ${name}` : ''}: «${text.replace(/\.$/, '')}».` : `¿Qué quieres decirle${name ? ` a ${name}` : ''}? Escríbelo en el recuadro.`}${missing} Pulsa «Abrir WhatsApp» y después Enviar.`);
+}
+function showContacts(message = '') {
+  const list = contacts();
+  $('waState').textContent = message || (list.length ? '' : 'Todavía no hay ninguno.');
+  $('waPick').hidden = !navigator.contacts?.select;
+  $('waList').replaceChildren(...list.map(c => {
+    const line = document.createElement('div'), t = document.createElement('span'), b = document.createElement('button');
+    line.className = 'logDay';
+    t.textContent = `${c.name} · ${showPhone(c.phone)}`;
+    b.className = 'plain'; b.type = 'button'; b.textContent = 'Borrar';
+    b.setAttribute('aria-label', 'Borrar a ' + c.name);
+    b.onclick = () => { dropContact(c.name); showContacts(`${c.name}: borrado de Oaky.`); };
+    line.append(t, b);
+    return line;
+  }));
+}
+$('setWa').ontoggle = () => { if ($('setWa').open) showContacts(); };
+$('waForm').onsubmit = ev => {
+  ev.preventDefault();
+  try { const name = saveContact($('waName').value, $('waPhone').value); $('waForm').reset(); showContacts(`Guardado. Di, por ejemplo: «escribe a ${name} por WhatsApp que…».`); $('waName').focus(); } catch (e) { $('waState').textContent = e.message; }
+};
+// Android deja elegir contactos uno a uno; Oaky solo recibe los elegidos.
+$('waPick').onclick = async () => {
+  try {
+    let n = 0, bad = 0;
+    for (const c of await navigator.contacts.select(['name', 'tel'], { multiple: true })) try { saveContact(c.name?.[0] || '', c.tel?.[0] || ''); n++; } catch { bad++; }
+    if (n || bad) showContacts(`${n} ${n === 1 ? 'guardado' : 'guardados'}.${bad ? ` ${bad} sin guardar: les falta el nombre o el número completo.` : ''}`);
+  } catch { $('waState').textContent = 'No he podido abrir los contactos. Escríbelo a mano.'; }
+};
 
 // ---------- Tareas ----------
 function taskCard(t, onPick) {

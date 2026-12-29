@@ -115,6 +115,14 @@ dialog { max-width: 560px; width: calc(100% - 32px); padding: 24px; border: 1px 
 .logDay button { padding: 4px 10px; font-size: 14px; }
 .spot .why, .spot .more { margin: 6px 0 0; color: var(--soft); font-size: 14px; }
 .spot .links { display: flex; flex-wrap: wrap; gap: 14px; margin: 4px 0 0; font-size: 15px; }
+#waForm { flex-wrap: wrap; }
+#waForm input { flex: 1 1 130px; }
+#waPick { margin-top: 10px; }
+.draft { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-left: 6px solid #1fa855; border-radius: 10px; background: var(--card); }
+.draft textarea { width: 100%; min-height: 96px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; resize: vertical; }
+.draft .row { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; }
+.draft .web { justify-self: start; font-size: 15px; }
+.draft .row a { padding: 9px 18px; border-radius: 8px; background: #137a3e; color: #fff; text-decoration: none; }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
 dialog h2 { margin: 0 0 8px; font-size: 21px; }
 dialog ol { padding-left: 22px; }

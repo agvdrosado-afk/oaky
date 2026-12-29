@@ -87,6 +87,18 @@
           <p class="note">Puede leer, buscar y enviar a la papelera. No puede enviar correos.</p>
         </details>
         <details name="ayuda">
+          <summary>WhatsApp</summary>
+          <dl>
+            <dt>Escribir</dt>
+            <dd>«Escribe a Ana por WhatsApp que llego a las 8»</dd>
+            <dd>«Pregúntale a Ana si viene mañana»</dd>
+            <dt>Con tus datos</dt>
+            <dd>«Mándale a Ana por WhatsApp el viento de mañana en Rules»</dd>
+            <dd>«Mándale a Ana por WhatsApp mi cita de mañana»</dd>
+          </dl>
+          <p class="note">Yo dejo el mensaje escrito y tú pulsas Enviar. No puedo leer tus chats. Los contactos se guardan en Ajustes.</p>
+        </details>
+        <details name="ayuda">
           <summary>Viento y wing</summary>
           <dl>
             <dt>Previsión</dt>
@@ -265,6 +277,18 @@
   </ol>
   <label><input type="checkbox" id="driveOn"> Compartir por mi Google Drive</label>
   <p id="driveState" class="note" role="status"></p>
+  </details>
+  <details id="setWa" name="ajustes">
+  <summary>Contactos de WhatsApp</summary>
+  <p>Para decirme «escribe a Ana por WhatsApp que llego a las 8». Se guardan <b>solo en este aparato</b>.</p>
+  <form id="waForm">
+    <input id="waName" autocomplete="off" aria-label="Nombre" placeholder="Ana" required>
+    <input id="waPhone" type="tel" autocomplete="off" aria-label="Teléfono" placeholder="600 000 000" required>
+    <button>Guardar</button>
+  </form>
+  <button id="waPick" class="plain" type="button" hidden>Elegir de los contactos del teléfono</button>
+  <p id="waState" class="note" role="status"></p>
+  <div id="waList"></div>
   </details>
   <details id="setMiss" name="ajustes">
   <summary>Frases que no entiendo</summary>

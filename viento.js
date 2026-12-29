@@ -253,6 +253,16 @@ export function placeSummary(s, dayName, weight) {
   return `En ${s.name}, ${dayName}, de ${b.from} a ${b.to}: ${NAMES[sector(b.dir)]} de ${Math.round(b.wind)} nudos, wing de ${say(x)} a ${say(y)}.${b.why.length ? ` Con precaución: ${b.why.join(' y ')}.` : ''}${learned}${rule}`;
 }
 
+// El viento contado para otra persona, sin tallas ni reglas propias. Devuelve null si ya no queda luz ese día.
+export async function windMessage(offset, place) {
+  const data = await load(), day = data.days[offset], list = rank(data.spots, day, nowInSpain()), s = place ? list.find(x => x.name === place) : list.find(x => x.best.level === 2) || list[0];
+  if (!s) return null;
+  const b = s.best, when = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(day + 'T12:00'));
+  const wind = `${NAMES[sector(b.dir)].toLowerCase()} de unos ${Math.round(b.wind)} nudos`;
+  return b.level ? `Viento para el ${when} en ${s.name}: ${wind}, de ${b.from} a ${b.to} h${b.level === 1 ? ` (con precaución: ${b.why.join(', ')})` : ''}. Es una previsión.`
+    : `Viento para el ${when} en ${s.name}: no parece buen día para wing (${b.why.join(', ')}). Como mucho, ${wind}. Es una previsión.`;
+}
+
 // speak(texto) lee el resumen; offset es el día (0 = hoy).
 export function setupWind(dialog, speak, onChange = () => {}) {
   const $ = s => dialog.querySelector(s);
