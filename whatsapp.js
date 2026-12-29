@@ -28,12 +28,25 @@ export const chatUrl = (phone, text) => `whatsapp://send?${phone ? `phone=${phon
 export const webUrl = (phone, text) => `https://wa.me/${phone || ''}?text=${encodeURIComponent(text)}`;
 
 const bare = s => fold(s).replace(/^(?:mi|mis|a|al|el|la) /, '').trim();
+// Letras que hay que cambiar para pasar de una palabra a otra.
+function gap(a, b) {
+  let row = [...Array(b.length + 1).keys()];
+  for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next[j] = Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); row = next; }
+  return row[b.length];
+}
+// Un apellido mal oído vale si el resto del nombre coincide. Un nombre solo no: "Daniel" y "Daniela" son personas distintas.
+function sounds(said, name) {
+  const x = said.split(' '), y = name.split(' ');
+  return x.length === y.length && x.length > 1 && x.some((w, i) => w === y[i]) && x.every((w, i) => w === y[i] || (y[i].length >= 6 && gap(w, y[i]) <= 2));
+}
 // Contactos que encajan con lo dicho: el nombre entero o, si no, por palabras ("Ana" → "Ana López").
 export function findContacts(who, list = contacts()) {
   const w = bare(who);
   if (!w) return [];
   const same = list.filter(c => bare(c.name) === w);
-  return same.length ? same : list.filter(c => w.split(' ').every(x => bare(c.name).split(' ').includes(x)));
+  if (same.length) return same;
+  const some = list.filter(c => w.split(' ').every(x => bare(c.name).split(' ').includes(x)));
+  return some.length ? some : list.filter(c => sounds(w, bare(c.name)));
 }
 
 // ---------- Entender la orden ----------
@@ -41,30 +54,32 @@ export function findContacts(who, list = contacts()) {
 const HEARD = /\b(?:what'?s?[ -]?(?:a?pp?s?|up)|w[hu]*a[ts]*s+[ -]?ap+s?|w[hu]*ats?[ -]?ap+s?|gua[ts]*s?ap+s?|wasa)\b/;
 const LEAD = /^(?:(?:oye|oaky|a ver|bueno|pues|por favor|quiero(?: que)?|quisiera|puedes|podrias|me gustaria(?: que)?|necesito(?: que)?|(?:abre|abrir|entra en|ve a) (?:el )?whatsapp y) )+/;
 const VERB = new RegExp('^(?:(?:me |te |le |les )?(?:' + ['escrib(?:e|ir|as)', 'mand(?:a|ar|es)', '(?:re)?envi(?:a|ar|es)', 'di(?!me)', 'decir', 'digas', 'avis(?:a|ar|es)', 'contest(?:a|ar|es)', 'respond(?:e|er|as)', 'pregunt(?:a|ar|es)', 'pas(?:a|ar|es)', 'pon', 'poner', 'recuerda', 'prepar(?:a|ar|es)', 'haz', 'hacer', 'redact(?:a|ar|es)', 'comparte', 'compartir'].join('|') + ')(?:me|se)?(?:le|les|lo|selo)?)(?= |$)');
-const NOUN = '(?:(?:un|el|este|ese|otro|nuevo) )*(?:(?:mensaje|mensajito|texto)(?: (?:(?:de|por|en) )?whatsapp)?|whatsapp)';
+const NOUN = '(?:(?:un|el|este|ese|otro|nuevo) )*(?:(?:mensaje|mensajito|texto)(?: (?:(?:de|por|en|con) )?whatsapp)?|whatsapp)';
 const THAT = /^(?:que diga[ns]?(?: que)?|que ponga(?: que)?|que|diciendo(?:le|les)?(?: que)?|para decir(?:le|les)?(?: que)?|con el (?:texto|mensaje)|[,:])(?: |$)/;
 
 // → { who, text, ask } o null si no va de WhatsApp. who puede ser '' (se elige en WhatsApp).
 export function interpretWhats(phrase, list = contacts()) {
   let s = phrase.normalize('NFC').replace(/’/g, "'").replace(/[«»"¿?¡!]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[.,;]+$/, ''), m;
+  // El micrófono a veces se come el principio: "SAP a Ana…", "app a Ana…".
+  s = s.replace(/^(?:un )?(?:[gw]?u?a?[tsz]*[sz]ap+|app?|guas|was) (?=(?:a|al|para) )/i, 'whatsapp ');
   if ((m = HEARD.exec(fold(s)))) s = s.slice(0, m.index) + 'whatsapp' + s.slice(m.index + m[0].length);
   const take = re => { const x = re.exec(fold(s)); if (!x) return null; s = (s.slice(0, x.index) + ' ' + s.slice(x.index + x[0].length)).replace(/\s+/g, ' ').trim(); return x; };
   let named = false, message = false, verb;
   const noun = () => { const x = take(new RegExp(`^${NOUN}(?= |$)`)); if (x) { message = true; if (/whatsapp/.test(x[0])) named = true; } return x; };
-  const by = () => { if (take(/^(?:por|en|de) (?:el )?whatsapp(?= |$)/)) named = true; };
+  const by = () => { if (take(/^(?:por|en|de|con) (?:el )?whatsapp(?= |$)/)) named = true; };
 
   if (take(/^(?:abre|abrir|abreme) (?:el )?whatsapp$/)) return { who: '', text: '', ask: false };
   if ((m = take(/^(?:abre|abrir|abreme) (?:el )?(?:whatsapp|chat) (?:de|con) /))) return { who: s, text: '', ask: false };
   if ((m = take(LEAD)) && /whatsapp/.test(m[0])) named = true;
   take(/ por favor$/);
-  if (take(/^(?:(?:en|por) )?(?:el )?whatsapp[,:]? (?!(?:a|al|para) )/)) { named = true; }   // "por WhatsApp dile a…"
+  if (take(/^(?:(?:en|por|con) )?(?:el )?whatsapp[,:]? (?!(?:a|al|para) )/)) { named = true; }   // "por WhatsApp dile a…"
   verb = take(VERB)?.[0] || '';
   if (!verb && !new RegExp(`^${NOUN} (?:a|al|para) `).test(fold(s))) return null;
   by();
   if (/^(?:(?:un|el|los|este|ese) )*(?:correos?|e?-?mails?)\b/.test(fold(s))) return null;
   noun();
   by();
-  if (take(/ (?:por|en) (?:el )?whatsapp$/)) named = true;
+  if (take(/ (?:por|en|con) (?:el )?whatsapp$/)) named = true;
   const asks = /pregunt/.test(verb), told = /les?$/.test(verb) || /^les? /.test(verb);
 
   let who = '', text = '';
@@ -73,8 +88,8 @@ export function interpretWhats(phrase, list = contacts()) {
     // "di a qué hora…", "pasa a mañana", "responde al último correo"
     if (/^(?:que|cuanto|donde|las? \d|manana|hoy|pasado|lunes|martes|miercoles|jueves|viernes|sabado|domingo|(?:ultimo|primero?|segundo|siguiente)\b|correo|mensaje)\b/.test(f)) return null;
     // Primero, un contacto guardado; si no, hasta donde empieza el mensaje; si no, la primera palabra.
-    const known = list.map(c => c.name).flatMap(n => [n, bare(n), 'mi ' + bare(n), ...(bare(n).includes(' ') ? [bare(n).split(' ')[0]] : [])]).map(fold).filter(n => f === n || f.startsWith(n + ' ') || f.startsWith(n + ',')).sort((x, y) => y.length - x.length)[0];
-    const until = new RegExp(`^(.+?)(?= (?:que|diciendo\\w*|para decir\\w*|si|cuando|donde|como|a que|con el|(?:por|en|de) whatsapp|${NOUN})(?: |$)|[,:])`).exec(f);
+    const known = list.map(c => c.name).flatMap(n => [n, bare(n), 'mi ' + bare(n), ...(bare(n).includes(' ') ? [bare(n).split(' ')[0]] : [])]).map(fold).filter(n => f === n || f.startsWith(n + ' ') || f.startsWith(n + ',')).concat(list.map(c => { const k = bare(c.name).split(' ').length, head = f.split(' ').slice(0, k).join(' '); return sounds(head, bare(c.name)) ? head : ''; }).filter(Boolean)).sort((x, y) => y.length - x.length)[0];
+    const until = new RegExp(`^(.+?)(?= (?:que|diciendo\\w*|para decir\\w*|si|cuando|donde|como|a que|con el|(?:por|en|de|con) whatsapp|${NOUN})(?: |$)|[,:])`).exec(f);
     const size = known ? known.length : until && until[1].split(' ').length <= 4 ? until[1].length : (/^(?:(?:[Mm]i|[Ee]l|[Ll]a) )?\S+(?: \p{Lu}\S*)*/u.exec(s) || [''])[0].length;   // los apellidos llegan con mayúscula
     who = s.slice(0, size).trim();
     s = s.slice(size).trim();

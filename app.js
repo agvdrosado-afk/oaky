@@ -411,7 +411,7 @@ function showMisses() {
 }
 $('setMiss').ontoggle = () => { if ($('setMiss').open) showMisses(); };
 $('missCopy').onclick = async () => {
-  const text = misses().map(x => `${x.phrase}  →  ${x.answer}`).join('\n');
+  const text = misses().map(x => `${clock(x.at)}: ${x.phrase}  →  ${x.answer}`).join('\n');
   try { await navigator.clipboard.writeText(text); $('missState').textContent = 'Copiadas.'; } catch { $('missState').textContent = 'No he podido copiarlas. Selecciónalas y cópialas a mano.'; }
 };
 $('missClear').onclick = () => { localStorage.removeItem('noEntendido'); showMisses(); };
