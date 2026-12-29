@@ -3,6 +3,8 @@
 
 import { days, mySpots, teach, addRegion, applyRule, enrichDay, wingArea, lessons, describeDay, dropDay, dropSpot } from './aprender.js';
 
+import { loadStation, latest, latestText, drawStation } from './estacion.js';
+
 // nombre | provincia | latitud | longitud | hacia dónde mira la playa (grados, calculado con la línea de costa)
 const SPOTS = `San Miguel de Cabo de Gata|Almería|36.7808|-2.2463|232
 Retamar|Almería|36.8340|-2.3201|204
@@ -43,6 +45,8 @@ Chipiona (Regla)|Cádiz|36.7279|-6.4401|264`.split('\n').map(l => { const [name,
 // había levante de 11 nudos en el mar y 3 en el embalse, y el día subió 8 grados. rise, cloud y wind parten de ese día y son provisionales.
 // Embalses: sin mar ni viento de tierra.
 SPOTS.push({ name: 'Embalse de Rules', area: 'Granada', lat: 36.8746, lon: -3.4656, inland: true, rule: { sea: { lat: 36.6, lon: -3.5 }, from: 12, to: 17, rise: 7, cloud: 40, wind: 15 } });
+// station: estación de medida cercana a Rules. Tiene su cajetín, pero no se navega allí: no se recomienda como el mejor sitio.
+SPOTS.push({ name: 'Bayacas (Rules)', area: 'Granada', lat: 36.92, lon: -3.42, inland: true, station: true });
 // Los de serie y los que ha añadido el usuario.
 export const allSpots = () => [...SPOTS, ...mySpots().filter(s => !SPOTS.some(x => x.name === s.name)).map(s => ({ ...s, mine: true }))];
 
@@ -187,7 +191,9 @@ async function load() {
       .filter(h => h.light && Number.isFinite(h.wind) && Number.isFinite(h.dir)).map(h => (mine.length ? teach(h, mine) : h)).map(h => (s.rule ? applyRule(h, s.rule) : h));
     return { ...s, hours };
   });
-  cache = { at: Date.now(), days: [...new Set(wind[0].hourly.time.map(t => t.slice(0, 10)))], spots };
+  // Lo que se mide ahora cerca de Rules. Es una medida, no cambia la previsión.
+  const near = await loadStation().then(latest, () => null);
+  cache = { at: Date.now(), near, days: [...new Set(wind[0].hourly.time.map(t => t.slice(0, 10)))], spots };
   return cache;
 }
 // Hora actual en España, aunque el aparato tenga otra zona.
@@ -222,6 +228,7 @@ function row(s, weight) {
   sum.append(top, wind, chips);
   if (b.why.length) sum.append(el('div', 'why', b.why.join(' · ')));
   if (b.ruled) chips.append(el('span', 'chip learned', 'Por tu regla'));
+  if (s.measured) sum.append(el('div', 'why', `${s.station ? 'Medido ahora' : 'Medido en Bayacas, a unos 8 km'}: ${s.measured}`));
   if (b.check) sum.append(el('div', 'why', 'Tu regla: ' + ruleText(b.check)));
   d.append(sum);
   const more = el('p', 'more', `${b.taught ? `La previsión dice ${Math.round(b.base)} nudos; con tus días parecidos calculo ${Math.round(b.wind)}. ` : b.ruled ? `La previsión dice ${Math.round(b.base)} nudos; como se cumple tu regla, calculo unos ${Math.round(b.wind)}. ` : ''}Rachas de ${Math.round(b.gust)} nudos.${s.inland ? '' : Number.isFinite(b.off) ? ` Viento ${shore(b.off)}.` : ' No sé hacia dónde mira esta playa: comprueba que el viento no sea de tierra.'}${Number.isFinite(b.period) ? ` Olas cada ${Math.round(b.period)} segundos.` : ''} Comparar en:`);
@@ -231,10 +238,21 @@ function row(s, weight) {
     const a = el('a', '', name); a.href = url; a.target = '_blank'; a.rel = 'noopener'; links.append(a);
   }
   d.append(more, links);
+  if (s.station) {
+    const box = el('div', 'station');
+    d.append(box);
+    // Lo medido frente a lo previsto se lee al desplegar el cajetín.
+    d.addEventListener('toggle', async () => {
+      if (!d.open || box.childElementCount) return;
+      box.textContent = 'Leyendo la estación…';
+      try { drawStation(box, await loadStation()); } catch (e) { box.textContent = e instanceof TypeError ? 'No he podido leer los datos. Revisa la conexión a internet.' : e.message; }
+    });
+  }
   return d;
 }
 
-export function summary(list, dayName, weight) {
+export function summary(every, dayName, weight) {
+  const list = every.filter(s => !s.station);
   if (!list.length) return `Para ${dayName} ya no quedan horas de luz suficientes.`;
   const good = list.filter(s => s.best.level === 2), maybe = list.filter(s => s.best.level === 1), s = good[0] || maybe[0];
   if (!s) return `Para ${dayName} no hay ningún sitio recomendable para hacer wing.`;
@@ -248,14 +266,14 @@ export function summary(list, dayName, weight) {
 export function placeSummary(s, dayName, weight) {
   if (!s?.best) return `Para ${dayName} ya no quedan horas de luz suficientes.`;
   const b = s.best, [x, y] = wingSize(b.wind, weight), say = n => String(n).replace('.5', ' y medio');
-  const learned = b.taught ? ` La previsión dice ${Math.round(b.base)} nudos; lo corrijo con ${b.taught === 1 ? 'un día parecido que me contaste' : `${b.taught} días parecidos que me contaste`}.` : b.ruled ? ` La previsión dice ${Math.round(b.base)} nudos, pero calculo más por tu regla.` : '', rule = b.check ? ' ' + ruleSpoken(b.check) : '';
+  const learned = b.taught ? ` La previsión dice ${Math.round(b.base)} nudos; lo corrijo con ${b.taught === 1 ? 'un día parecido que me contaste' : `${b.taught} días parecidos que me contaste`}.` : b.ruled ? ` La previsión dice ${Math.round(b.base)} nudos, pero calculo más por tu regla.` : '', rule = (b.check ? ' ' + ruleSpoken(b.check) : '') + (s.measured ? ` Ahora mismo, ${s.station ? 'la estación mide' : 'en Bayacas, cerca de allí, miden'} ${s.measured}.` : '');
   if (!b.level) return `En ${s.name}, ${dayName} no lo recomiendo: ${b.why.join(' y ')}. Como mucho, ${NAMES[sector(b.dir)]} de ${Math.round(b.wind)} nudos.${learned}${rule}`;
   return `En ${s.name}, ${dayName}, de ${b.from} a ${b.to}: ${NAMES[sector(b.dir)]} de ${Math.round(b.wind)} nudos, wing de ${say(x)} a ${say(y)}.${b.why.length ? ` Con precaución: ${b.why.join(' y ')}.` : ''}${learned}${rule}`;
 }
 
 // El viento contado para otra persona, sin tallas ni reglas propias. Devuelve null si ya no queda luz ese día.
 export async function windMessage(offset, place) {
-  const data = await load(), day = data.days[offset], list = rank(data.spots, day, nowInSpain()), s = place ? list.find(x => x.name === place) : list.find(x => x.best.level === 2) || list[0];
+  const data = await load(), day = data.days[offset], list = rank(data.spots, day, nowInSpain()), s = place ? list.find(x => x.name === place) : list.find(x => x.best.level === 2 && !x.station) || list.find(x => !x.station);
   if (!s) return null;
   const b = s.best, when = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(day + 'T12:00'));
   const wind = `${NAMES[sector(b.dir)].toLowerCase()} de unos ${Math.round(b.wind)} nudos`;
@@ -272,6 +290,7 @@ export function setupWind(dialog, speak, onChange = () => {}) {
   const label = (d, i, full) => (i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : new Intl.DateTimeFormat('es-ES', { weekday: full ? 'long' : 'short', day: 'numeric' }).format(new Date(d + 'T12:00')));
   function draw(data, spoken) {
     const list = rank(data.spots, day, nowInSpain()), i = data.days.indexOf(day);
+    if (data.near && day === nowInSpain().day) for (const s of list) if (s.rule || s.station) s.measured = latestText(data.near);
     $('#windDays').replaceChildren(...data.days.map((d, n) => { const b = el('button', d === day ? '' : 'plain', label(d, n)); b.setAttribute('aria-pressed', d === day); b.onclick = () => { day = d; draw(data, true); }; return b; }));
     const name = i < 2 ? label(day, i).toLowerCase() : 'el ' + label(day, i, true);
     const text = place ? placeSummary(list.find(s => s.name === place), name, weight()) : summary(list, name, weight());
@@ -294,7 +313,7 @@ export function setupWind(dialog, speak, onChange = () => {}) {
   function drawLog() {
     const list = days();
     $('#logTitle').textContent = `Mis días de wing (${list.length})`;
-    $('#logPlaces').replaceChildren(...allSpots().map(s => new Option(s.name)));
+    $('#logPlaces').replaceChildren(...allSpots().filter(s => !s.station).map(s => new Option(s.name)));
     const by = [...new Set(list.map(d => d.place))];
     $('#logList').replaceChildren(...by.map(p => {
       const box = el('div', 'learn');

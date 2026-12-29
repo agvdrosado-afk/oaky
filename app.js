@@ -6,6 +6,7 @@ import { interpretTask, ordinal, taskWords, DONE } from './parser-tareas.js';
 import { interpretMail } from './parser-correo.js';
 import { OutlookMail, DemoMail, mailReturnUrl, spokenBody } from './correo.js';
 import { interpretWhats, special, contacts, saveContact, dropContact, findContacts, showPhone, chatUrl, webUrl } from './whatsapp.js';
+import { loadStation, latest, latestText, stats, reportText } from './estacion.js';
 import { setupWind, allSpots, pastHours, windMessage } from './viento.js';
 import { interpretWing } from './parser-wing.js';
 import { days as wingDays, saveDay, saveSpot, sameDay, dropDay, findSpot, searchSpot, realWind, lessons, describeDay } from './aprender.js';
@@ -348,6 +349,7 @@ async function handle(heard) {
   // Preguntas sobre la bici y el buceo: "cuántos kilómetros hice en mayo", "mi inmersión más profunda"…
   const logQuestion = askLog(heard, new Date(), lastLog) || askLog(phrase, new Date(), lastLog);
   if (logQuestion) { reset(); return answerLogbook(logQuestion); }
+  if (/\b(?:bayacas|orgiva)\b/.test(f) && /\b(?:ahora|estacion|miden?|medido|informe|datos)\b/.test(f)) { reset(); return guarded(tellStation, () => handle(heard)); }
   if (/\b(?:viento|spots?)\b/.test(f) && /^(?:que|como|donde|hay|hace|hara|va a|dime|dame|mira|abre|muestra|muestrame|ensename|prediccion|prevision|informe|viento|el viento)\b/.test(f)) {
     reset();
     return openWind(/\bpasado manana\b/.test(f) ? 2 : /\bmanana\b/.test(f) ? 1 : 0, (findSpot(f, allSpots()) || findSpot(plain(heard), allSpots()))?.name);
@@ -1041,6 +1043,12 @@ $('windLog').addEventListener('toggle', () => { if ($('windLog').open && !$('log
 $('wing').onclick = () => { if (rec) rec.cancel(); quiet(); openWind(0); };
 $('windClose').onclick = () => $('wind').close();
 $('wind').onclose = quiet;
+
+// Estación de Bayacas: medida real cerca de Rules.
+async function tellStation() {
+  const rows = await loadStation(), now = latest(rows);
+  say(`${now ? `En Bayacas miden ${latestText(now)}.` : rows.length ? 'La estación de Bayacas no ha dado ninguna medida en las últimas dos horas.' : ''} ${reportText(stats(rows))}`.trim());
+}
 
 // ---------- Cómo hablarme ----------
 // Se cierra al tocar fuera o con Escape.
