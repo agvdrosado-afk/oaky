@@ -281,7 +281,9 @@
   </details>
   <details id="setWa" name="ajustes">
   <summary>Contactos de WhatsApp</summary>
-  <p>Para decirme «escribe a Ana por WhatsApp que llego a las 8». Se guardan <b>solo en este aparato</b>.</p>
+  <p>Para decirme «escribe a Ana por WhatsApp que llego a las 8». Se comparten solos entre tus aparatos por tu Google Drive, en una carpeta oculta que solo usa Oaky.</p>
+  <p id="waShare" class="note" role="status"></p>
+  <button id="waShareNow" class="plain" type="button" hidden>Compartir ahora</button>
   <form id="waForm">
     <input id="waName" autocomplete="off" aria-label="Nombre" placeholder="Ana" required>
     <input id="waPhone" type="tel" autocomplete="off" aria-label="Teléfono" placeholder="600 000 000" required>
@@ -295,7 +297,7 @@
       <li>Elige aquí ese archivo:</li>
     </ol>
     <input id="waFile" type="file" accept=".vcf,text/vcard,text/x-vcard" aria-label="Archivo de contactos">
-    <p class="note">Oaky lo lee en este aparato y guarda aquí los nombres y los teléfonos. No se envían a ningún sitio.</p>
+    <p class="note">Oaky guarda solo los nombres y los teléfonos, en este aparato y en tu Google Drive.</p>
   </details>
   <p id="waState" class="note" role="status"></p>
   <input id="waSearch" type="search" autocomplete="off" aria-label="Buscar contacto" placeholder="Buscar" hidden>

@@ -4,6 +4,7 @@
 import { AuthNeeded } from './calendar.js';
 import { read as readRides } from './bici-datos.js';
 import { readDiary, writeDiary, mergeDiary, validDiary } from './aprender.js';
+import { readBook, writeBook, mergeBook, validBook } from './whatsapp.js';
 
 export const laptop = location.hostname === 'localhost';
 const FILES = [
@@ -58,19 +59,21 @@ async function upload(google, name, text, there) {
   return call(google, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=md5Checksum', 'POST',
     `--${cut}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: ['appDataFolder'] })}\r\n--${cut}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${text}\r\n--${cut}--`, `multipart/related; boundary=${cut}`);
 }
-// Diario de wing: se escribe en cualquier aparato, así que se juntan los dos. Devuelve si aquí ha cambiado algo.
-export async function wingSync(google) {
-  const there = (await list(google)).find(r => r.name === 'wing.json');
-  let other = { days: [], spots: [] };
+// Lo que se escribe en cualquier aparato (días de wing y contactos): se juntan los dos. Devuelve si aquí ha cambiado algo.
+async function joinSync(google, name, empty, read, write, merge, valid) {
+  const there = (await list(google)).find(r => r.name === name);
+  let other = empty;
   if (there) {
     try { other = JSON.parse(await (await call(google, `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(there.id)}?alt=media`)).text()); } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
-    if (!validDiary(other)) return false;   // si no se entiende, no se toca ninguno de los dos
+    if (!valid(other)) return false;   // si no se entiende, no se toca ninguno de los dos
   }
-  const before = JSON.stringify(mergeDiary(readDiary(), { days: [], spots: [] })), all = mergeDiary(readDiary(), other), text = JSON.stringify(all);
-  if (text !== before) writeDiary(all);
-  if (text !== JSON.stringify(mergeDiary(other, { days: [], spots: [] }))) await upload(google, 'wing.json', text, there);
+  const before = JSON.stringify(merge(read(), empty)), all = merge(read(), other), text = JSON.stringify(all);
+  if (text !== before) write(all);
+  if (text !== JSON.stringify(merge(other, empty))) await upload(google, name, text, there);
   return text !== before;
 }
+export const wingSync = google => joinSync(google, 'wing.json', { days: [], spots: [] }, readDiary, writeDiary, mergeDiary, validDiary);
+export const contactSync = google => joinSync(google, 'contactos.json', { people: [], said: [] }, readBook, writeBook, mergeBook, validBook);
 
 // Portátil → Drive. Solo sube lo que ha cambiado.
 async function push(google) {

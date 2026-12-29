@@ -1,23 +1,50 @@
 // Mensajes de WhatsApp: Oaky los deja escritos y el usuario pulsa Enviar. No puede leer chats ni enviar solo.
-// Los contactos se guardan solo en este aparato; no se comparten por Drive ni están en la página publicada.
+// Los contactos se guardan en este aparato y, si está activado, en la carpeta oculta del Drive del usuario. Nunca en la página publicada.
 import { fold } from './parser.js';
 
 const KEY = typeof location !== 'undefined' && new URLSearchParams(location.search).has('demo') ? 'wa_demo' : 'wa_contactos';
-export function contacts() {
-  try { const l = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(l) ? l.filter(c => c && c.name && c.phone).sort((a, b) => a.name.localeCompare(b.name, 'es')) : []; } catch { return []; }
+const OLD = '2026-12-29T00:00:00.000Z', stamp = () => new Date().toISOString();   // OLD: guardados antes de que se compartieran
+// Todo lo guardado, también lo borrado ({ name, at, gone }), para que el otro aparato se entere.
+function raw() {
+  try { const l = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(l) ? l.filter(c => c && c.name && (c.phone || c.gone)).map(c => ({ ...c, at: c.at || OLD })) : []; } catch { return []; }
 }
-const store = l => localStorage.setItem(KEY, JSON.stringify(l));
-export function dropContact(name) {
-  store(contacts().filter(c => c.name !== name));
-  const a = aliases();
-  for (const k in a) if (a[k] === name) delete a[k];
-  localStorage.setItem(KEY + '_dicho', JSON.stringify(a));
+export const contacts = () => raw().filter(c => !c.gone).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+let changed = () => {};
+export const onContacts = f => { changed = f; };
+const write = l => localStorage.setItem(KEY, JSON.stringify(l));
+// Cambia o añade estos contactos y deja los demás como están.
+function put(list) {
+  const all = new Map(raw().map(c => [fold(c.name), c]));
+  for (const c of list) all.set(fold(c.name), { ...c, at: stamp() });
+  write([...all.values()]);
+  changed();
 }
-export function dropAll() { localStorage.removeItem(KEY); localStorage.removeItem(KEY + '_dicho'); }
-// Cómo llama el usuario a cada contacto: { "ana": "Ana López" }. Se aprende cuando elige a quién se refería.
-function aliases() { try { const a = JSON.parse(localStorage.getItem(KEY + '_dicho')); return a && typeof a === 'object' && !Array.isArray(a) ? a : {}; } catch { return {}; } }
-export function remember(said, name) { if (bare(said)) localStorage.setItem(KEY + '_dicho', JSON.stringify({ ...aliases(), [bare(said)]: name })); }
-export function remembered(said) { const a = aliases(), k = bare(said || ''); return Object.hasOwn(a, k) ? contacts().find(c => c.name === a[k]) || null : null; }
+export const dropContact = name => put([{ name, gone: true }]);
+export const dropAll = () => put(contacts().map(c => ({ name: c.name, gone: true })));
+
+// ---------- Compartir entre aparatos ----------
+export const readBook = () => ({ people: raw(), said: Object.entries(aliases()).map(([said, a]) => ({ said, ...a })) });
+export function writeBook(b) { write(b.people); localStorage.setItem(KEY + '_dicho', JSON.stringify(Object.fromEntries(b.said.map(({ said, name, at }) => [said, { name, at }])))); }
+export const validBook = b => !!b && Array.isArray(b.people) && Array.isArray(b.said) && b.people.every(c => c && typeof c.name === 'string' && c.name && c.at && (c.gone || /^\d{8,15}$/.test(c.phone))) && b.said.every(a => a && a.said && a.name && a.at);
+// De cada contacto vale lo último que se cambió en cualquiera de los aparatos, también si fue borrarlo.
+export function mergeBook(a, b) {
+  const join = (x, y, key) => {
+    const all = new Map();
+    for (const e of [...x, ...y]) { const k = key(e), old = all.get(k); if (!old || e.at > old.at) all.set(k, e); }
+    return [...all].sort(([p], [q]) => (p < q ? -1 : 1)).map(([, e]) => e);
+  };
+  return { people: join(a.people, b.people, c => fold(c.name)).map(c => (c.gone ? { name: c.name, at: c.at, gone: true } : { name: c.name, phone: c.phone, at: c.at })), said: join(a.said, b.said, s => s.said).map(({ said, name, at }) => ({ said, name, at })) };
+}
+
+// Cómo llama el usuario a cada contacto: { "ana": { name: "Ana López", at } }. Se aprende cuando elige a quién se refería.
+function aliases() { try { const a = JSON.parse(localStorage.getItem(KEY + '_dicho')); return a && typeof a === 'object' && !Array.isArray(a) ? Object.fromEntries(Object.entries(a).map(([k, v]) => [k, typeof v === 'string' ? { name: v, at: OLD } : v])) : {}; } catch { return {}; } }
+export function remember(said, name) {
+  const k = bare(said), a = aliases();
+  if (!k || a[k]?.name === name) return;
+  localStorage.setItem(KEY + '_dicho', JSON.stringify({ ...a, [k]: { name, at: stamp() } }));
+  changed();
+}
+export function remembered(said) { const a = aliases(), k = bare(said || ''); return Object.hasOwn(a, k) ? contacts().find(c => c.name === a[k].name) || null : null; }
 const everyone = () => [...contacts(), ...Object.keys(aliases()).map(name => ({ name, phone: '' }))];
 
 // Agenda exportada del teléfono o de Google (.vcf). No cambia los contactos que ya había.
@@ -54,14 +81,14 @@ export function importCards(text) {
     while (names.has(fold(name))) name = `${c.name} ${n++}`;   // dos personas con el mismo nombre
     names.add(fold(name)); phones.add(c.phone); add.push({ name, phone: c.phone });
   }
-  store([...have, ...add]);
+  put(add);
   return add.length;
 }
 export function saveContact(name, phone) {
   const clean = name.replace(/\s+/g, ' ').trim(), digits = phoneDigits(phone);
   if (!clean) throw new Error('Falta el nombre.');
   if (!digits) throw new Error('Ese número no parece completo. Si no es de España, ponlo con + y el código del país.');
-  store([...contacts().filter(c => fold(c.name) !== fold(clean)), { name: clean, phone: digits }]);
+  put([{ name: clean, phone: digits }]);
   return clean;
 }
 // WhatsApp pide el número con el código del país y sin signos. Nueve cifras sin código: España.

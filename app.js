@@ -5,13 +5,13 @@ import { natural } from './natural.js';
 import { interpretTask, ordinal, taskWords, DONE } from './parser-tareas.js';
 import { interpretMail } from './parser-correo.js';
 import { OutlookMail, DemoMail, mailReturnUrl, spokenBody } from './correo.js';
-import { interpretWhats, special, contacts, saveContact, dropContact, dropAll, remember, remembered, importCards, findContacts, showPhone, chatUrl, webUrl } from './whatsapp.js';
+import { interpretWhats, special, contacts, saveContact, dropContact, dropAll, remember, remembered, importCards, onContacts, findContacts, showPhone, chatUrl, webUrl } from './whatsapp.js';
 import { loadStation, latest, latestText, stats, reportText } from './estacion.js';
 import { setupWind, allSpots, pastHours, windMessage } from './viento.js';
 import { interpretWing } from './parser-wing.js';
 import { days as wingDays, saveDay, saveSpot, sameDay, dropDay, findSpot, searchSpot, realWind, lessons, describeDay } from './aprender.js';
 import { read as readRides } from './bici-datos.js';
-import { laptop, garminStatus, garminConnect, garminSync, garminForget, garminText, driveOn, driveReady, driveSync, wingSync } from './sincro.js';
+import { laptop, garminStatus, garminConnect, garminSync, garminForget, garminText, driveOn, driveReady, driveSync, wingSync, contactSync } from './sincro.js';
 import { askLog, answerLog, logTitle, logFacts } from './preguntas.js';
 import { crearOaky } from './oaky.js';
 
@@ -543,6 +543,8 @@ async function runWhats(w) {
       text = events.map(line).join('\n');
     }
   }
+  // Si no se conoce a esa persona, quizá se guardó hace un momento en el otro aparato.
+  if (w.who && !remembered(w.who) && !findContacts(w.who).length && !demo && driveReady(cal)) await sendContacts();
   addressDraft(w.who, text);
 }
 function addressDraft(who, text, again) {
@@ -624,6 +626,35 @@ function showDraft(name, phone, text, said) {
   const missing = name && !phone ? ` No tengo el número de ${name}. Ponlo una vez y lo recordaré, o elígelo en WhatsApp.` : '';
   say(`${text ? `Mensaje${name ? ` para ${name}` : ''}: «${text.replace(/\.$/, '')}».` : `¿Qué quieres decirle${name ? ` a ${name}` : ''}? Escríbelo en el recuadro.`}${missing} Pulsa «Abrir WhatsApp» y después Enviar.`);
 }
+// Contactos ↔ los otros aparatos, por Drive. Se hace solo tras cada cambio, al abrir Oaky y al conectar.
+let contactSending = Promise.resolve(), contactTimer = 0;
+function sendContacts() {
+  const state = $('waShare'), b = $('waShareNow');
+  if (demo) { state.textContent = 'En la demostración no se comparte nada.'; b.hidden = true; return contactSending; }
+  if (!driveReady(cal)) {
+    state.textContent = !cal ? 'Solo en este aparato. Para compartirlos, configura antes Google.' : 'Sin compartir ahora mismo: falta el permiso de Google. Pulsa el botón.';
+    b.hidden = !cal;
+    return contactSending;
+  }
+  state.textContent = 'Compartiendo…';
+  contactSending = contactSending.then(() => contactSync(cal)).then(news => {
+    state.textContent = `Al día con tus otros aparatos (${clock(new Date().toISOString())}).`;
+    b.hidden = false;
+    if (news && $('setWa').open) showContacts($('waState').textContent.replace(/^\d+ contactos?\..*/, ''));
+  }, e => { console.warn(e.message); refresh(); b.hidden = false; state.textContent = 'No se han compartido: ' + (e instanceof AuthNeeded ? 'el permiso de Google ha caducado. Pulsa el botón.' : e.message); });
+  return contactSending;
+}
+onContacts(() => { clearTimeout(contactTimer); contactTimer = setTimeout(sendContacts, 400); });
+$('waShareNow').onclick = async () => {
+  try {
+    if (!driveOn()) localStorage.setItem('drive', 'si');
+    if (!driveReady(cal)) { await cal.connect(); refresh(); }
+    if (!driveReady(cal)) { $('waShare').textContent = 'Falta aceptar el permiso de Google Drive: pulsa otra vez y marca esa casilla.'; return; }
+    await sendContacts();
+    lastSync = 0;
+    syncAll();
+  } catch (e) { $('waShare').textContent = e.message; }
+};
 function showContacts(message = '') {
   const list = contacts();
   $('waState').textContent = message || (list.length ? '' : 'Todavía no hay ninguno.');
@@ -643,7 +674,7 @@ function showContacts(message = '') {
     return line;
   }));
 }
-$('setWa').ontoggle = () => { if ($('setWa').open) showContacts(); };
+$('setWa').ontoggle = () => { if ($('setWa').open) { showContacts(); sendContacts(); } };
 $('waSearch').oninput = () => showContacts();
 $('waFile').onchange = async () => {
   const f = $('waFile').files[0];
@@ -653,8 +684,8 @@ $('waFile').onchange = async () => {
 };
 $('waClear').onclick = () => {
   const b = $('waClear');
-  if (b.dataset.sure) { delete b.dataset.sure; b.textContent = 'Borrar todos'; dropAll(); showContacts('Borrados de Oaky. Los de tu teléfono siguen igual.'); return; }
-  b.dataset.sure = 1; b.textContent = '¿Seguro? Pulsa otra vez';
+  if (b.dataset.sure) { delete b.dataset.sure; b.textContent = 'Borrar todos'; dropAll(); showContacts('Borrados de Oaky, también en tus otros aparatos. Los de la agenda del teléfono siguen igual.'); return; }
+  b.dataset.sure = 1; b.textContent = '¿Seguro? Se borran en todos tus aparatos';
   setTimeout(() => { delete b.dataset.sure; b.textContent = 'Borrar todos'; }, 4000);
 };
 $('waForm').onsubmit = ev => {
@@ -914,6 +945,7 @@ async function syncAll(force) {
   if (driveReady(cal)) {
     try {
       await sendWing();
+      await sendContacts();
       const { got, empty, ...info } = await driveSync(cal);
       driveInfo = info;
       if (!laptop) { if (got.includes('bici.csv')) reloadLogbook('bikes'); if (got.includes('inmersiones.json')) reloadLogbook('dives'); }
