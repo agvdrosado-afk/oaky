@@ -368,7 +368,8 @@ async function handle(heard) {
   if (m?.here) return say('Primero busca o abre el correo, y después di «bórralo».');
   reset();
   if (m) {
-    if (m.type === 'error') return notUnderstood(m.message);
+    // Sin nombrar el correo, "envía…" suele ser un mensaje de WhatsApp.
+    if (m.type === 'error') return notUnderstood(/\b(?:correos?|e?-?mails?|hotmail)\b/.test(plain(heard)) || !/env|mand|escrib|respond|contest/.test(plain(heard)) ? m.message : 'Si es un mensaje de WhatsApp, dímelo así: «escribe a Ana por WhatsApp que llego a las 8».');
     if (!mail) { openSettings('mail'); return say('Primero hay que configurar el acceso al correo de Hotmail.'); }
     return guarded(() => (m.type === 'mail-delete' ? deleteMail(m) : readMail(m)), null, heard);
   }
