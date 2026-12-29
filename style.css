@@ -139,7 +139,13 @@ dialog { max-width: 560px; width: calc(100% - 32px); padding: 24px; border: 1px 
 .spot .links { display: flex; flex-wrap: wrap; gap: 14px; margin: 4px 0 0; font-size: 15px; }
 #waForm { flex-wrap: wrap; }
 #waForm input { flex: 1 1 130px; }
-#waPick { margin-top: 10px; }
+#waPick, #waSearch, #waClear { margin-top: 10px; }
+#waList { max-height: 260px; overflow-y: auto; }
+#waAll { margin-top: 10px; }
+.draft form { flex-wrap: wrap; align-items: center; }
+.draft form input { flex: 1 1 150px !important; }
+.draft .who { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.draft .who button { padding: 4px 10px; font-size: 14px; }
 .draft { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-left: 6px solid #1fa855; border-radius: 10px; background: var(--card); }
 .draft textarea { width: 100%; min-height: 96px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; resize: vertical; }
 .draft .row { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; }

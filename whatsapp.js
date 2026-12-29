@@ -7,7 +7,56 @@ export function contacts() {
   try { const l = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(l) ? l.filter(c => c && c.name && c.phone).sort((a, b) => a.name.localeCompare(b.name, 'es')) : []; } catch { return []; }
 }
 const store = l => localStorage.setItem(KEY, JSON.stringify(l));
-export const dropContact = name => store(contacts().filter(c => c.name !== name));
+export function dropContact(name) {
+  store(contacts().filter(c => c.name !== name));
+  const a = aliases();
+  for (const k in a) if (a[k] === name) delete a[k];
+  localStorage.setItem(KEY + '_dicho', JSON.stringify(a));
+}
+export function dropAll() { localStorage.removeItem(KEY); localStorage.removeItem(KEY + '_dicho'); }
+// Cómo llama el usuario a cada contacto: { "ana": "Ana López" }. Se aprende cuando elige a quién se refería.
+function aliases() { try { const a = JSON.parse(localStorage.getItem(KEY + '_dicho')); return a && typeof a === 'object' && !Array.isArray(a) ? a : {}; } catch { return {}; } }
+export function remember(said, name) { if (bare(said)) localStorage.setItem(KEY + '_dicho', JSON.stringify({ ...aliases(), [bare(said)]: name })); }
+export function remembered(said) { const a = aliases(), k = bare(said || ''); return Object.hasOwn(a, k) ? contacts().find(c => c.name === a[k]) || null : null; }
+const everyone = () => [...contacts(), ...Object.keys(aliases()).map(name => ({ name, phone: '' }))];
+
+// Agenda exportada del teléfono o de Google (.vcf). No cambia los contactos que ya había.
+export function readCards(text) {
+  const lines = text.replace(/\r\n?/g, '\n').replace(/=\n(?=[=\w])/g, '').replace(/\n[ \t]/g, '').split('\n'), out = [];
+  const value = (head, v) => {
+    if (/QUOTED-PRINTABLE/i.test(head)) try { v = new TextDecoder(/ISO-8859-1/i.test(head) ? 'windows-1252' : 'utf-8').decode(Uint8Array.from(v.replace(/[^\x00-\xff]/g, '?').replace(/=([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))), c => c.charCodeAt(0))); } catch { /* se deja como venía */ }
+    return v.replace(/\\n/gi, ' ').replace(/\\([,;\\])/g, '$1').trim();
+  };
+  let card = null;
+  for (const l of lines) {
+    if (/^BEGIN:VCARD/i.test(l)) card = { name: '', parts: '', tels: [] };
+    else if (/^END:VCARD/i.test(l)) {
+      const tels = card ? card.tels.map(t => ({ ...t, d: phoneDigits(t.v) })).filter(t => t.d).sort((a, b) => b.cell - a.cell) : [];
+      if (card && tels.length && (card.name || card.parts)) out.push({ name: (card.name || card.parts).replace(/\s+/g, ' '), phone: tels[0].d });
+      card = null;
+    } else if (card) {
+      const m = /^(?:item\d+\.)?(FN|N|TEL)((?:;[^:]*)?):(.*)$/i.exec(l);
+      if (!m) continue;
+      const v = value(m[2], m[3]), k = m[1].toUpperCase();
+      if (k === 'FN') card.name = v;
+      else if (k === 'N') card.parts = [v.split(';')[1], v.split(';')[0]].filter(Boolean).join(' ');
+      // Mejor el móvil que el fijo: WhatsApp suele estar en el móvil.
+      else { const tel = v.replace(/^tel:/i, ''); card.tels.push({ v: tel, cell: /CELL|MOBILE/i.test(m[2]) || /^(?:34)?[67]/.test((phoneDigits(tel) || '')) ? 1 : 0 }); }
+    }
+  }
+  return out;
+}
+export function importCards(text) {
+  const have = contacts(), names = new Set(have.map(c => fold(c.name))), phones = new Set(have.map(c => c.phone)), add = [];
+  for (const c of readCards(text)) {
+    if (phones.has(c.phone)) continue;
+    let name = c.name, n = 2;
+    while (names.has(fold(name))) name = `${c.name} ${n++}`;   // dos personas con el mismo nombre
+    names.add(fold(name)); phones.add(c.phone); add.push({ name, phone: c.phone });
+  }
+  store([...have, ...add]);
+  return add.length;
+}
 export function saveContact(name, phone) {
   const clean = name.replace(/\s+/g, ' ').trim(), digits = phoneDigits(phone);
   if (!clean) throw new Error('Falta el nombre.');
@@ -58,7 +107,7 @@ const NOUN = '(?:(?:un|el|este|ese|otro|nuevo) )*(?:(?:mensaje|mensajito|texto)(
 const THAT = /^(?:que diga[ns]?(?: que)?|que ponga(?: que)?|que|diciendo(?:le|les)?(?: que)?|para decir(?:le|les)?(?: que)?|con el (?:texto|mensaje)|[,:])(?: |$)/;
 
 // → { who, text, ask } o null si no va de WhatsApp. who puede ser '' (se elige en WhatsApp).
-export function interpretWhats(phrase, list = contacts()) {
+export function interpretWhats(phrase, list = everyone()) {
   let s = phrase.normalize('NFC').replace(/’/g, "'").replace(/[«»"¿?¡!]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[.,;]+$/, ''), m;
   // El micrófono a veces se come el principio: "SAP a Ana…", "app a Ana…".
   s = s.replace(/^(?:un )?(?:[gw]?u?a?[tsz]*[sz]ap+|app?|guas|was) (?=(?:a|al|para) )/i, 'whatsapp ');

@@ -96,7 +96,7 @@
             <dd>«Mándale a Ana por WhatsApp el viento de mañana en Rules»</dd>
             <dd>«Mándale a Ana por WhatsApp mi cita de mañana»</dd>
           </dl>
-          <p class="note">Yo dejo el mensaje escrito y tú pulsas Enviar. No puedo leer tus chats. Los contactos se guardan en Ajustes.</p>
+          <p class="note">Yo dejo el mensaje escrito y tú pulsas Enviar. No puedo leer tus chats. La primera vez que nombres a alguien te pediré su número; después lo recordaré.</p>
         </details>
         <details name="ayuda">
           <summary>Viento y wing</summary>
@@ -288,8 +288,19 @@
     <button>Guardar</button>
   </form>
   <button id="waPick" class="plain" type="button" hidden>Elegir de los contactos del teléfono</button>
+  <details id="waAll">
+    <summary>Cargar toda mi agenda</summary>
+    <ol>
+      <li>En el móvil, abre <b>Contactos</b> y busca <b>Exportar</b> (suele estar en «Organizar» o «Gestionar contactos»). Se guarda un archivo que termina en <b>.vcf</b>.</li>
+      <li>Elige aquí ese archivo:</li>
+    </ol>
+    <input id="waFile" type="file" accept=".vcf,text/vcard,text/x-vcard" aria-label="Archivo de contactos">
+    <p class="note">Oaky lo lee en este aparato y guarda aquí los nombres y los teléfonos. No se envían a ningún sitio.</p>
+  </details>
   <p id="waState" class="note" role="status"></p>
+  <input id="waSearch" type="search" autocomplete="off" aria-label="Buscar contacto" placeholder="Buscar" hidden>
   <div id="waList"></div>
+  <button id="waClear" class="plain" type="button" hidden>Borrar todos</button>
   </details>
   <details id="setMiss" name="ajustes">
   <summary>Frases que no entiendo</summary>

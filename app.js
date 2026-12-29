@@ -5,7 +5,7 @@ import { natural } from './natural.js';
 import { interpretTask, ordinal, taskWords, DONE } from './parser-tareas.js';
 import { interpretMail } from './parser-correo.js';
 import { OutlookMail, DemoMail, mailReturnUrl, spokenBody } from './correo.js';
-import { interpretWhats, special, contacts, saveContact, dropContact, findContacts, showPhone, chatUrl, webUrl } from './whatsapp.js';
+import { interpretWhats, special, contacts, saveContact, dropContact, dropAll, remember, remembered, importCards, findContacts, showPhone, chatUrl, webUrl } from './whatsapp.js';
 import { loadStation, latest, latestText, stats, reportText } from './estacion.js';
 import { setupWind, allSpots, pastHours, windMessage } from './viento.js';
 import { interpretWing } from './parser-wing.js';
@@ -545,8 +545,9 @@ async function runWhats(w) {
   }
   addressDraft(w.who, text);
 }
-function addressDraft(who, text) {
-  const found = who ? findContacts(who) : [];
+function addressDraft(who, text, again) {
+  // Si ya se eligió a quién se refiere con ese nombre, no se vuelve a preguntar.
+  const known = !again && remembered(who), found = known ? [known] : who ? findContacts(who) : [];
   if (found.length > 1) {
     choices = { draft: true };
     $('list').replaceChildren(...found.map(c => {
@@ -554,14 +555,40 @@ function addressDraft(who, text) {
       b.className = 'event';
       n.textContent = c.name; p.textContent = showPhone(c.phone);
       b.append(n, p);
-      b.onclick = () => { reset(); showDraft(c.name, c.phone, text); };
+      b.onclick = () => { remember(who, c.name); reset(); showDraft(c.name, c.phone, text, who); };
       return b;
     }));
-    return say(`Tengo ${found.length} contactos que se llaman así. Toca el que quieras.`);
+    return say(`Tengo ${found.length} contactos que se llaman así. Toca el que quieras y lo recordaré.`);
   }
-  showDraft(found[0]?.name || who, found[0]?.phone, text);
+  showDraft(found[0]?.name || who, found[0]?.phone, text, who);
 }
-function showDraft(name, phone, text) {
+// Para guardar a alguien la primera vez: su número a mano o, en Android, elegido de la agenda.
+function askNumber(who, area) {
+  const form = document.createElement('form'), tel = document.createElement('input'), ok = document.createElement('button'), note = document.createElement('p');
+  const done = c => { remember(who, c.name); const text = area.value; reset(); showDraft(c.name, c.phone, text, who); };
+  tel.type = 'tel'; tel.required = true; tel.autocomplete = 'off'; tel.placeholder = 'Teléfono de ' + who; tel.setAttribute('aria-label', tel.placeholder);
+  ok.textContent = 'Recordar'; ok.className = 'plain';
+  note.className = 'note'; note.setAttribute('role', 'status'); note.textContent = `Dime su número una vez y recordaré a ${who}.`;
+  form.onsubmit = ev => { ev.preventDefault(); try { const name = saveContact(up(who), tel.value); done(contacts().find(c => c.name === name)); } catch (e) { note.textContent = e.message; } };
+  form.append(tel, ok);
+  if (navigator.contacts?.select) {
+    const pick = document.createElement('button');
+    pick.type = 'button'; pick.className = 'plain'; pick.textContent = 'Elegir de mis contactos';
+    pick.onclick = async () => {
+      try {
+        const [c] = await navigator.contacts.select(['name', 'tel'], { multiple: false });
+        if (!c) return;
+        const name = saveContact(c.name?.[0] || up(who), c.tel?.[0] || '');
+        done(contacts().find(x => x.name === name));
+      } catch (e) { note.textContent = /número|nombre/.test(e.message) ? e.message : 'No he podido abrir los contactos. Escribe el número.'; }
+    };
+    form.append(pick);
+  }
+  form.append(note);
+  return form;
+}
+const up = t => t[0].toUpperCase() + t.slice(1);
+function showDraft(name, phone, text, said) {
   choices = { draft: true };
   const box = document.createElement('div'), to = document.createElement('strong'), area = document.createElement('textarea'), row = document.createElement('div'), go = document.createElement('a'), no = document.createElement('button');
   box.className = 'draft';
@@ -582,16 +609,30 @@ function showDraft(name, phone, text) {
   no.className = 'plain'; no.textContent = 'Cancelar';
   no.onclick = () => { reset(); say('De acuerdo, no hago nada.'); };
   row.append(go, no);
-  box.append(to, area, row, web);
+  const who = document.createElement('div');
+  who.className = 'who';
+  who.append(to);
+  if (phone && said && findContacts(said).length > 1) {
+    const other = document.createElement('button');
+    other.className = 'plain'; other.textContent = 'Es otra persona';
+    other.onclick = () => { const t = area.value; reset(); addressDraft(said, t, true); };
+    who.append(other);
+  }
+  box.append(who, area, row, web);
+  if (name && !phone) box.insertBefore(askNumber(name, area), area);
   $('list').replaceChildren(box);
-  const missing = name && !phone ? ` No tengo el número de ${name}: elígelo en WhatsApp o guárdalo en Ajustes.` : '';
+  const missing = name && !phone ? ` No tengo el número de ${name}. Ponlo una vez y lo recordaré, o elígelo en WhatsApp.` : '';
   say(`${text ? `Mensaje${name ? ` para ${name}` : ''}: «${text.replace(/\.$/, '')}».` : `¿Qué quieres decirle${name ? ` a ${name}` : ''}? Escríbelo en el recuadro.`}${missing} Pulsa «Abrir WhatsApp» y después Enviar.`);
 }
 function showContacts(message = '') {
   const list = contacts();
   $('waState').textContent = message || (list.length ? '' : 'Todavía no hay ninguno.');
   $('waPick').hidden = !navigator.contacts?.select;
-  $('waList').replaceChildren(...list.map(c => {
+  $('waSearch').hidden = list.length < 8;
+  $('waClear').hidden = list.length < 2;
+  const q = list.length < 8 ? '' : fold($('waSearch').value.trim()), seen = list.filter(c => fold(c.name).includes(q));
+  if (!message && list.length) $('waState').textContent = `${list.length} ${list.length === 1 ? 'contacto' : 'contactos'}.${seen.length > 100 ? ' Se ven los 100 primeros: usa el buscador.' : ''}`;
+  $('waList').replaceChildren(...seen.slice(0, 100).map(c => {
     const line = document.createElement('div'), t = document.createElement('span'), b = document.createElement('button');
     line.className = 'logDay';
     t.textContent = `${c.name} · ${showPhone(c.phone)}`;
@@ -603,6 +644,19 @@ function showContacts(message = '') {
   }));
 }
 $('setWa').ontoggle = () => { if ($('setWa').open) showContacts(); };
+$('waSearch').oninput = () => showContacts();
+$('waFile').onchange = async () => {
+  const f = $('waFile').files[0];
+  if (!f) return;
+  try { const n = importCards(await f.text()); showContacts(n ? `${n} ${n === 1 ? 'contacto añadido' : 'contactos añadidos'}. En total, ${contacts().length}.` : 'No he encontrado contactos nuevos con teléfono en ese archivo.'); } catch { $('waState').textContent = 'No he podido leer ese archivo. Tiene que ser el que termina en .vcf.'; }
+  $('waFile').value = '';
+};
+$('waClear').onclick = () => {
+  const b = $('waClear');
+  if (b.dataset.sure) { delete b.dataset.sure; b.textContent = 'Borrar todos'; dropAll(); showContacts('Borrados de Oaky. Los de tu teléfono siguen igual.'); return; }
+  b.dataset.sure = 1; b.textContent = '¿Seguro? Pulsa otra vez';
+  setTimeout(() => { delete b.dataset.sure; b.textContent = 'Borrar todos'; }, 4000);
+};
 $('waForm').onsubmit = ev => {
   ev.preventDefault();
   try { const name = saveContact($('waName').value, $('waPhone').value); $('waForm').reset(); showContacts(`Guardado. Di, por ejemplo: «escribe a ${name} por WhatsApp que…».`); $('waName').focus(); } catch (e) { $('waState').textContent = e.message; }
