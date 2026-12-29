@@ -662,8 +662,8 @@ function showContacts(message = '') {
   $('waSearch').hidden = list.length < 8;
   $('waClear').hidden = list.length < 2;
   const q = list.length < 8 ? '' : fold($('waSearch').value.trim()), seen = list.filter(c => fold(c.name).includes(q));
-  if (!message && list.length) $('waState').textContent = `${list.length} ${list.length === 1 ? 'contacto' : 'contactos'}.${seen.length > 100 ? ' Se ven los 100 primeros: usa el buscador.' : ''}`;
-  $('waList').replaceChildren(...seen.slice(0, 100).map(c => {
+  if (!message && list.length) $('waState').textContent = `${list.length} ${list.length === 1 ? 'contacto' : 'contactos'}.${seen.length > 8 ? ' Se ven los 8 primeros; para encontrar a otro, usa el buscador.' : ''}`;
+  $('waList').replaceChildren(...seen.slice(0, 8).map(c => {
     const line = document.createElement('div'), t = document.createElement('span'), b = document.createElement('button');
     line.className = 'logDay';
     t.textContent = `${c.name} · ${showPhone(c.phone)}`;

@@ -223,8 +223,8 @@
   <iframe title="Mis rutas en bici" data-src="bici.html"></iframe>
 </dialog>
 
-<dialog id="settings">
-  <h2>Ajustes</h2>
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <div class="top"><h2 id="settingsTitle">Ajustes</h2><button id="close" class="plain">Cerrar</button></div>
   <details id="setCalendar" name="ajustes">
   <summary>Google Calendar y tareas</summary>
   <p>Solo se hace una vez y es gratis. No hace falta tarjeta.</p>
@@ -313,7 +313,6 @@
   <button id="missClear" class="plain" hidden>Borrar la lista</button>
   </details>
   <div class="row">
-    <button id="close" class="plain">Cerrar</button>
     <a href="./?demo">Probar sin conectar</a>
   </div>
 </dialog>
