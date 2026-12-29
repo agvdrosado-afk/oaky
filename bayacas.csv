@@ -1,0 +1,2 @@
+timestamp_cet,forecast_wind_kmh,forecast_gust_kmh,forecast_dir,forecast_model,actual_timestamp,actual_wind_kmh,actual_gust_kmh,actual_dir,diff_wind_kmh,diff_gust_kmh,actual_gust_day_max_kmh
+2026-12-29T20:30+01:00,3.2,4.5,27,ICON-EU (Open-Meteo) interpolado entre horas,2026-12-29T20:31+01:00,0,NA,NA,-3.2,NA,14
