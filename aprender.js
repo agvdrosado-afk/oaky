@@ -34,6 +34,8 @@ export function saveDay(day, spot) {
   return entry;
 }
 export function saveSpot(spot) { const d = readDiary(); d.spots = [...d.spots.filter(x => x.name !== spot.name), { ...spot, at: stamp() }]; writeDiary(d); }
+// Completa un día antiguo con datos que antes no se guardaban.
+export function enrichDay(id, hours) { const d = readDiary(); d.days = d.days.map(x => (x.id === id && !x.gone ? { ...x, hours, at: stamp() } : x)); writeDiary(d); }
 export function dropDay(id) { const d = readDiary(); d.days = d.days.map(x => (x.id === id ? { id, at: stamp(), gone: true } : x)); writeDiary(d); }
 export function dropSpot(name) { const d = readDiary(); d.spots = d.spots.map(x => (x.name === name ? { name, at: stamp(), gone: true } : x)); writeDiary(d); }
 
@@ -53,7 +55,11 @@ const turn = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
 // Cuánto se parecen dos horas de previsión: 1 = iguales, 0 = nada.
 export function alike(a, b) {
   let d = ((a.wind - b.wind) / 5) ** 2 + ((a.hour - b.hour) / 2.5) ** 2;
-  d += (turn(a.dir, b.dir) / 60) ** 2 * Math.min(1, Math.min(a.wind, b.wind) / 5);   // casi sin viento la dirección no dice nada
+  // Casi sin viento la dirección no dice nada. Si se conoce el viento en el mar, manda ese: el del embalse apenas lo refleja.
+  const sea = Number.isFinite(a.swind) && Number.isFinite(b.swind), [x, y] = sea ? ['swind', 'sdir'] : ['wind', 'dir'];
+  d += (turn(a[y], b[y]) / 60) ** 2 * Math.min(1, Math.min(a[x], b[x]) / 5);
+  if (sea) d += ((a.swind - b.swind) / 12) ** 2;
+  if (Number.isFinite(a.rise) && Number.isFinite(b.rise)) d += ((a.rise - b.rise) / 5) ** 2;
   if (Number.isFinite(a.temp) && Number.isFinite(b.temp)) d += ((a.temp - b.temp) / 9) ** 2;
   if (Number.isFinite(a.cloud) && Number.isFinite(b.cloud)) d += ((a.cloud - b.cloud) / 50) ** 2;
   return Math.exp(-d);
@@ -71,6 +77,41 @@ export function teach(h, list) {
   const shift = sum / weight * Math.min(1, best * 1.25);
   // Si resulta menos viento de lo previsto, las rachas previstas se conservan: es lo prudente.
   return { ...h, base: h.wind, wind: Math.max(0, h.wind + shift), gust: h.gust + Math.max(0, shift), taught: Math.max(1, near), guess: shift > 2 && near < 3 };
+}
+
+// ---------- Reglas de un sitio ----------
+// Añade a cada hora el viento en el mar y cuánto se calienta el día (de la mínima de la mañana a la máxima del mediodía).
+export function addRegion(hours, sea) {
+  const at = new Map(sea.map(h => [h.time, h])), byDay = new Map();
+  for (const h of hours) { if (!byDay.has(h.day)) byDay.set(h.day, []); byDay.get(h.day).push(h); }
+  const facts = new Map([...byDay].map(([day, l]) => {
+    const t = (a, b) => l.filter(h => h.hour >= a && h.hour <= b).map(h => h.temp).filter(Number.isFinite), low = t(0, 10), high = t(11, 17);
+    const c = l.filter(h => h.hour >= 11 && h.hour <= 16).map(h => h.cloud).filter(Number.isFinite);
+    return [day, { rise: low.length && high.length ? Math.max(...high) - Math.min(...low) : undefined, sky: c.length ? c.reduce((a, b) => a + b, 0) / c.length : undefined }];
+  }));
+  return hours.map(h => ({ ...h, swind: at.get(h.time)?.wind, sdir: at.get(h.time)?.dir, ...facts.get(h.day) }));
+}
+// rule: { from, to, rise, cloud, wind }. Funciona con poniente o levante, si el día se calienta y no hay nubes; con norte, no.
+export function checkRule(h, rule) {
+  if (![h.swind, h.sdir, h.rise, h.sky].every(Number.isFinite)) return null;
+  const side = d => ['norte', 'levante', 'sur', 'poniente'][Math.round(d / 90) % 4];
+  const north = (h.swind >= 5 && side(h.sdir) === 'norte') || (h.wind >= 6 && side(h.dir) === 'norte');
+  const name = north ? 'norte' : h.swind < 5 ? 'poco viento en el mar' : side(h.sdir);
+  const parts = [{ ok: name === 'poniente' || name === 'levante', text: name }, { ok: Math.round(h.rise) >= rule.rise, text: `el día sube ${Math.round(h.rise)}°` }, { ok: h.sky <= rule.cloud, text: h.sky <= rule.cloud ? 'pocas nubes' : 'nubes' }];
+  return { north, parts, ok: parts.every(p => p.ok) };
+}
+// La regla vale mientras no haya bastantes días reales parecidos: con 3 mandan ellos.
+export function applyRule(h, rule) {
+  const base = h.base ?? h.wind, check = checkRule({ ...h, wind: base }, rule);
+  if (!check) return h;
+  const known = (h.taught || 0) >= 3, r = { ...h, check };
+  if (check.north && !known) return { ...r, base, wind: base, taught: 0, guess: false, blocked: true };
+  // Regla confirmada por el usuario: sale en verde. El desacuerdo entre modelos no cuenta, porque el viento no sale de ellos.
+  if (check.ok && !known && h.hour >= rule.from && h.hour < rule.to) {
+    if (h.wind >= rule.wind) return { ...r, guess: false, spread: 0 };
+    return { ...r, base, wind: rule.wind, gust: h.gust + rule.wind - h.wind, taught: 0, guess: false, spread: 0, ruled: true };
+  }
+  return r;
 }
 
 // ---------- Sitios ----------

@@ -936,6 +936,11 @@ $('wing').onclick = () => { if (rec) rec.cancel(); quiet(); openWind(0); };
 $('windClose').onclick = () => $('wind').close();
 $('wind').onclose = quiet;
 
+// ---------- Cómo hablarme ----------
+// Se cierra al tocar fuera o con Escape.
+document.addEventListener('click', ev => { if ($('help').open && !$('help').contains(ev.target)) $('help').open = false; });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('help').open) { $('help').open = false; $('help').querySelector('summary').focus(); } });
+
 // ---------- Buceo y bici ----------
 function openLogbook(id) {
   if (rec) rec.cancel();

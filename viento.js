@@ -1,7 +1,7 @@
 // Informe de viento para wing, de Cabo de Gata a Chipiona. Datos: Open-Meteo (gratis, sin clave).
 // Windguru, Windfinder, Windy y WeatherLink no dejan leer sus datos desde otra página: solo se enlazan.
 
-import { days, mySpots, teach, wingArea, lessons, describeDay, dropDay, dropSpot } from './aprender.js';
+import { days, mySpots, teach, addRegion, applyRule, enrichDay, wingArea, lessons, describeDay, dropDay, dropSpot } from './aprender.js';
 
 // nombre | provincia | latitud | longitud | hacia dónde mira la playa (grados, calculado con la línea de costa)
 const SPOTS = `San Miguel de Cabo de Gata|Almería|36.7808|-2.2463|232
@@ -38,9 +38,11 @@ Valdelagrana|Cádiz|36.5700|-6.2248|261
 Rota (La Costilla)|Cádiz|36.6212|-6.3693|208
 Costa Ballena|Cádiz|36.6887|-6.4205|240
 Chipiona (Regla)|Cádiz|36.7279|-6.4401|264`.split('\n').map(l => { const [name, area, lat, lon, sea] = l.split('|'); return { name, area, lat: +lat, lon: +lon, sea: +sea }; });
-// clear: según el usuario, los días despejados suele entrar más viento del previsto. Solo se avisa; el número lo cambian sus días.
+// rule: lo que cuenta el usuario de Rules. Funciona con poniente o levante, gradiente de temperatura y sin nubes; con norte, no.
+// El viento se mira en el mar frente a Motril (sea): el previsto en el embalse casi no lo refleja. El 28-12-2026, que se navegó con 5,5,
+// había levante de 11 nudos en el mar y 3 en el embalse, y el día subió 8 grados. rise, cloud y wind parten de ese día y son provisionales.
 // Embalses: sin mar ni viento de tierra.
-SPOTS.push({ name: 'Embalse de Rules', area: 'Granada', lat: 36.8746, lon: -3.4656, inland: true, clear: true });
+SPOTS.push({ name: 'Embalse de Rules', area: 'Granada', lat: 36.8746, lon: -3.4656, inland: true, rule: { sea: { lat: 36.6, lon: -3.5 }, from: 12, to: 17, rise: 7, cloud: 40, wind: 15 } });
 // Los de serie y los que ha añadido el usuario.
 export const allSpots = () => [...SPOTS, ...mySpots().filter(s => !SPOTS.some(x => x.name === s.name)).map(s => ({ ...s, mine: true }))];
 
@@ -60,6 +62,7 @@ const angle = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
 export function judge(h, sea) {
   const off = Number.isFinite(sea) ? angle(h.dir, sea) : NaN;   // 0 = viento de mar, 180 = viento de tierra
   const red = [], yellow = [];
+  if (h.blocked) red.push('con norte aquí no funciona');
   if (h.wind < 11) red.push('poco viento');
   if (h.wind > 33 || h.gust > 43) red.push('demasiado viento');
   if (off > 150) red.push('viento de tierra');
@@ -101,7 +104,7 @@ export function bestOf(hours, sea) {
   for (let i = 0; i + 3 <= each.length; i++) {
     const w = each.slice(i, i + 3);
     if (w[2].hour - w[0].hour !== 2) continue;
-    const avg = { wind: mean(w.map(x => x.wind)), gust: mean(w.map(x => x.gust)), dir: meanDir(w.map(x => x.dir)), wave: median(w.map(x => x.wave)), period: median(w.map(x => x.period)), spread: mean(w.map(x => x.spread)), storm: w.some(x => x.storm), guess: w.some(x => x.guess), taught: Math.max(...w.map(x => x.taught || 0)), base: mean(w.map(x => x.base ?? x.wind)), cloud: mean(w.map(x => x.cloud ?? NaN)) };
+    const avg = { wind: mean(w.map(x => x.wind)), gust: mean(w.map(x => x.gust)), dir: meanDir(w.map(x => x.dir)), wave: median(w.map(x => x.wave)), period: median(w.map(x => x.period)), spread: mean(w.map(x => x.spread)), storm: w.some(x => x.storm), guess: w.some(x => x.guess), taught: Math.max(...w.map(x => x.taught || 0)), base: mean(w.map(x => x.base ?? x.wind)), blocked: w.some(x => x.blocked), ruled: w.some(x => x.ruled), check: w[1].check };
     const j = judge(avg, sea);
     // Dentro del mismo color gana el viento más cercano a 20 nudos, con menos rachas y menos de tierra.
     const score = j.level * 100 - Math.abs(avg.wind - 20) * 2.2 - Math.max(0, avg.gust - avg.wind - 5) - Math.max(0, (j.off || 0) - 80) * .15 - j.why.length * 6 - (avg.guess ? 25 : 0);
@@ -150,15 +153,23 @@ function addSky(hours, sky) {
 export async function pastHours(spot, date, from, to) {
   const old = Date.now() - new Date(date + 'T12:00') > 60 * 864e5;
   const base = `https://${old ? 'historical-forecast-api' : 'api'}.open-meteo.com/v1/forecast?${where([spot])}&start_date=${date}&end_date=${date}&cell_selection=${cell(spot)}&`;
-  const [wind, sky] = await Promise.all([getJson(base + HOURLY), getJson(base + SKY).catch(() => [])]);
+  const [wind, sky, sea] = await Promise.all([getJson(base + HOURLY), getJson(base + SKY).catch(() => []),
+    spot.rule ? getJson(base.replace(where([spot]), where([spot.rule.sea])).replace('=land', '=sea') + HOURLY).catch(() => []) : []]);
   const r = n => (Number.isFinite(n) ? Math.round(n * 10) / 10 : undefined);
-  return addSky(hoursOf(wind[0].hourly), sky[0]?.hourly).filter(h => h.hour >= from && h.hour <= to && Number.isFinite(h.wind) && Number.isFinite(h.dir))
-    .map(h => ({ hour: h.hour, wind: r(h.wind), gust: r(h.gust), dir: Math.round(h.dir), temp: r(h.temp), cloud: r(h.cloud) }));
+  let hours = addSky(hoursOf(wind[0].hourly), sky[0]?.hourly);
+  if (sea[0]) hours = addRegion(hours, hoursOf(sea[0].hourly));
+  return hours.filter(h => h.hour >= from && h.hour <= to && Number.isFinite(h.wind) && Number.isFinite(h.dir))
+    .map(h => ({ hour: h.hour, wind: r(h.wind), gust: r(h.gust), dir: Math.round(h.dir), temp: r(h.temp), cloud: r(h.cloud), ...(Number.isFinite(h.swind) && { swind: r(h.swind), sdir: Math.round(h.sdir), rise: r(h.rise) }) }));
 }
 async function load() {
   if (cache && Date.now() - cache.at < 20 * 60000) return cache;
+  // Los días de Rules guardados antes de existir la regla no tenían el viento del mar: se completan una vez.
+  await Promise.all(days().map(async d => {
+    const s = d.hours?.length && d.hours[0].swind === undefined && SPOTS.find(x => x.rule && x.name === d.place);
+    if (s) try { const h = await pastHours(s, d.date, d.from, d.to); if (h[0]?.swind !== undefined) enrichDay(d.id, h); } catch { /* otra vez será */ }
+  }));
   const all = allSpots(), coast = all.filter(s => !s.inland), inland = all.filter(s => s.inland), told = days().filter(d => d.result && d.hours?.length);
-  const known = all.filter(s => s.clear || told.some(d => d.place === s.name)), base = 'https://api.open-meteo.com/v1/forecast?';
+  const known = all.filter(s => s.rule || told.some(d => d.place === s.name)), base = 'https://api.open-meteo.com/v1/forecast?';
   const ask = (list, what) => (list.length ? getJson(`${base}${where(list)}&forecast_days=${DAYS}&cell_selection=${cell(list[0])}&${what}`) : []);
   const [windC, windI, sea, ...skies] = await Promise.all([
     ask(coast, HOURLY), ask(inland, HOURLY),
@@ -166,12 +177,14 @@ async function load() {
     ...known.map(s => ask([s], SKY).catch(() => [])),
   ]);
   const wind = [...windC, ...windI];
+  const offshore = new Map(await Promise.all(all.filter(s => s.rule).map(async s => [s.name, (await ask([s.rule.sea], HOURLY).catch(() => []))[0]?.hourly])));
   const spots = [...coast, ...inland].map((s, n) => {
     const m = s.inland ? null : sea[n]?.hourly, mine = told.filter(d => d.place === s.name);
     const seaIndex = new Map((m?.time || []).map((t, i) => [t, i]));
-    const hours = addSky(hoursOf(wind[n].hourly), skies[known.indexOf(s)]?.[0]?.hourly)
+    const sky = addSky(hoursOf(wind[n].hourly), skies[known.indexOf(s)]?.[0]?.hourly), out = offshore.get(s.name);
+    const hours = (out ? addRegion(sky, hoursOf(out)) : sky)
       .map(h => { const k = seaIndex.get(h.time); return { ...h, wave: m?.wave_height[k] ?? NaN, period: m?.wave_period[k] ?? NaN }; })
-      .filter(h => h.light && Number.isFinite(h.wind) && Number.isFinite(h.dir)).map(h => (mine.length ? teach(h, mine) : h));
+      .filter(h => h.light && Number.isFinite(h.wind) && Number.isFinite(h.dir)).map(h => (mine.length ? teach(h, mine) : h)).map(h => (s.rule ? applyRule(h, s.rule) : h));
     return { ...s, hours };
   });
   cache = { at: Date.now(), days: [...new Set(wind[0].hourly.time.map(t => t.slice(0, 10)))], spots };
@@ -192,7 +205,8 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const size = ([a, b]) => `${String(a).replace('.', ',')}–${String(b).replace('.', ',')} m²`;
 const LEVELS = [['red', 'No recomendable'], ['yellow', 'Con precaución'], ['green', 'Bueno para wing']];
 
-const sunny = s => s.clear && s.best.cloud < 30 && !s.best.taught;
+const ruleText = c => c.parts.map(p => `${p.text} ${p.ok ? '✓' : '✗'}`).join(' · ');
+const ruleSpoken = c => (c.ok ? `Se cumple tu regla: ${c.parts.map(p => p.text).join(', ')}.` : `No se cumple tu regla: ${c.parts.filter(p => !p.ok).map(p => p.text).join(' y ')}.`);
 function row(s, weight) {
   const b = s.best, d = el('details', 'spot ' + LEVELS[b.level][0]), sum = el('summary');
   const top = el('div', 'top');
@@ -207,9 +221,10 @@ function row(s, weight) {
   if (b.taught) chips.append(el('span', 'chip learned', `Aprendido de ${b.taught} ${b.taught === 1 ? 'día' : 'días'}`));
   sum.append(top, wind, chips);
   if (b.why.length) sum.append(el('div', 'why', b.why.join(' · ')));
-  if (sunny(s)) sum.append(el('div', 'why', 'Cielo despejado: aquí suele entrar más viento del previsto'));
+  if (b.ruled) chips.append(el('span', 'chip learned', 'Por tu regla'));
+  if (b.check) sum.append(el('div', 'why', 'Tu regla: ' + ruleText(b.check)));
   d.append(sum);
-  const more = el('p', 'more', `${b.taught ? `La previsión dice ${Math.round(b.base)} nudos; con tus días parecidos calculo ${Math.round(b.wind)}. ` : ''}Rachas de ${Math.round(b.gust)} nudos.${s.inland ? '' : Number.isFinite(b.off) ? ` Viento ${shore(b.off)}.` : ' No sé hacia dónde mira esta playa: comprueba que el viento no sea de tierra.'}${Number.isFinite(b.period) ? ` Olas cada ${Math.round(b.period)} segundos.` : ''} Comparar en:`);
+  const more = el('p', 'more', `${b.taught ? `La previsión dice ${Math.round(b.base)} nudos; con tus días parecidos calculo ${Math.round(b.wind)}. ` : b.ruled ? `La previsión dice ${Math.round(b.base)} nudos; como se cumple tu regla, calculo unos ${Math.round(b.wind)}. ` : ''}Rachas de ${Math.round(b.gust)} nudos.${s.inland ? '' : Number.isFinite(b.off) ? ` Viento ${shore(b.off)}.` : ' No sé hacia dónde mira esta playa: comprueba que el viento no sea de tierra.'}${Number.isFinite(b.period) ? ` Olas cada ${Math.round(b.period)} segundos.` : ''} Comparar en:`);
   const links = el('p', 'links');
   for (const [name, url] of [['Windguru', `https://www.windguru.cz/map/?lat=${s.lat}&lon=${s.lon}&zoom=11`], ['Windfinder', `https://www.windfinder.com/#11/${s.lat}/${s.lon}`],
     ['Windy', `https://www.windy.com/${s.lat}/${s.lon}?${s.lat},${s.lon},11`], ['WeatherLink', 'https://www.weatherlink.com/map']]) {
@@ -233,9 +248,9 @@ export function summary(list, dayName, weight) {
 export function placeSummary(s, dayName, weight) {
   if (!s?.best) return `Para ${dayName} ya no quedan horas de luz suficientes.`;
   const b = s.best, [x, y] = wingSize(b.wind, weight), say = n => String(n).replace('.5', ' y medio');
-  const learned = b.taught ? ` La previsión dice ${Math.round(b.base)} nudos; lo corrijo con ${b.taught === 1 ? 'un día parecido que me contaste' : `${b.taught} días parecidos que me contaste`}.` : sunny(s) ? ' Pero se espera cielo despejado, y aquí esos días suele entrar más viento del previsto.' : '';
-  if (!b.level) return `En ${s.name}, ${dayName} no lo recomiendo: ${b.why.join(' y ')}. Como mucho, ${NAMES[sector(b.dir)]} de ${Math.round(b.wind)} nudos.${learned}`;
-  return `En ${s.name}, ${dayName}, de ${b.from} a ${b.to}: ${NAMES[sector(b.dir)]} de ${Math.round(b.wind)} nudos, wing de ${say(x)} a ${say(y)}.${b.why.length ? ` Con precaución: ${b.why.join(' y ')}.` : ''}${learned}`;
+  const learned = b.taught ? ` La previsión dice ${Math.round(b.base)} nudos; lo corrijo con ${b.taught === 1 ? 'un día parecido que me contaste' : `${b.taught} días parecidos que me contaste`}.` : b.ruled ? ` La previsión dice ${Math.round(b.base)} nudos, pero calculo más por tu regla.` : '', rule = b.check ? ' ' + ruleSpoken(b.check) : '';
+  if (!b.level) return `En ${s.name}, ${dayName} no lo recomiendo: ${b.why.join(' y ')}. Como mucho, ${NAMES[sector(b.dir)]} de ${Math.round(b.wind)} nudos.${learned}${rule}`;
+  return `En ${s.name}, ${dayName}, de ${b.from} a ${b.to}: ${NAMES[sector(b.dir)]} de ${Math.round(b.wind)} nudos, wing de ${say(x)} a ${say(y)}.${b.why.length ? ` Con precaución: ${b.why.join(' y ')}.` : ''}${learned}${rule}`;
 }
 
 // speak(texto) lee el resumen; offset es el día (0 = hoy).
