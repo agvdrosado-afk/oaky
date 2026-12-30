@@ -18,3 +18,5 @@ timestamp_cet,forecast_wind_kmh,forecast_gust_kmh,forecast_dir,forecast_model,ac
 2026-12-30T04:30+01:00,5.3,8.5,0,ICON-EU (Open-Meteo) interpolado entre horas,2026-12-30T04:41+01:00,0,NA,NA,-5.3,NA,8
 2026-12-30T05:00+01:00,5.1,8.3,356,ICON-EU (Open-Meteo),NA,NA,NA,NA,NA,NA,NA
 2026-12-30T05:30+01:00,5.4,8.5,356,ICON-EU (Open-Meteo) interpolado entre horas,2026-12-30T05:41+01:00,0,NA,NA,-5.4,NA,8
+2026-12-30T06:00+01:00,5.4,7.9,356,ICON-EU (Open-Meteo),NA,NA,NA,NA,NA,NA,NA
+2026-12-30T06:30+01:00,5.6,8.3,0,ICON-EU (Open-Meteo) interpolado entre horas,2026-12-30T06:31+01:00,3,NA,360,-2.6,NA,8
