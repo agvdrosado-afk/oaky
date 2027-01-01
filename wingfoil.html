@@ -12,7 +12,8 @@
   --soft: light-dark(#555c82, #aebbdd);
   --line: light-dark(#eadfc8, #2c4170);
   --sea: light-dark(#0d8fa3, #1a9fb0);
-  --pink: light-dark(#e0336f, #ee4f86);
+  /* Un color por año desde 2025, siempre el mismo; a partir de 2030 se repiten en orden. */
+  --y0: light-dark(#0d8fa3, #1a9fb0); --y1: light-dark(#e0336f, #ee4f86); --y2: light-dark(#7a45e0, #8f6bf2); --y3: light-dark(#d9660f, #d9731f); --y4: light-dark(#2b62c9, #4f74f0);
   --hito: light-dark(#b0265a, #ff8fb4);
   --serif: Georgia, "Times New Roman", serif;
 }
@@ -67,7 +68,7 @@ h2 { margin: 0; font: italic 700 24px/1.2 var(--serif); }
 .chart text { fill: var(--soft); font-size: 13px; }
 .chart .lbl { fill: var(--text); font-weight: 600; }
 .key { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: -6px 0 10px; color: var(--soft); font-size: 14px; }
-.key i { display: inline-block; width: 12px; height: 12px; margin-right: 7px; border-radius: 3px; background: var(--sea); } .key .now { background: var(--pink); }
+.key i { display: inline-block; width: 12px; height: 12px; margin-right: 7px; border-radius: 3px; }
 .tip { position: absolute; top: 0; display: none; padding: 6px 11px; border-radius: 8px; background: #1c1446; color: #fff; font-size: 14px; white-space: nowrap; pointer-events: none; }
 .hit:hover { fill: #8080a01f; }
 .tbl { overflow: auto; } .scroll { max-height: 460px; }
@@ -180,7 +181,7 @@ footer { color: #dff3fb; font-size: 14px; }
     <section class="card">
       <h2>Horas al mes</h2>
       <p class="sub">Barras: horas. Número encima: sesiones de ese mes. Los huecos son parones.</p>
-      <div class="key"><span><i></i>Hasta agosto de 2026</span><span><i class="now"></i>Desde septiembre de 2026</span></div>
+      <div class="key" id="years"></div>
       <div class="chart" id="ch-mes"></div>
     </section>
     <div class="pair">
@@ -226,6 +227,7 @@ const sv = (tag, at = {}, text) => { const e = document.createElementNS(SVG, tag
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const sum = l => l.reduce((t, r) => t + r.minutos, 0), mean = l => Math.round(sum(l) / l.length);
 const SINCE = '2026-09-01';
+const yearColor = y => `var(--y${(y - 2025 + 5) % 5})`;
 
 // ---------- Datos ----------
 let book = null, meses = [], zonas = [];
@@ -284,7 +286,7 @@ function drawMes() {
   const step = Math.ceil(50 / bw), w = Math.min(40, bw * .7);
   meses.forEach((d, i) => {
     const x = m.l + i * bw, hh = h(d.min), top = y(hh), r = Math.min(4, w / 2, y(0) - top), a = x + (bw - w) / 2;
-    if (d.ses) svg.append(sv('path', { d: `M${a} ${y(0)}V${top + r}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}V${y(0)}Z`, style: `fill:var(${d.mes >= SINCE.slice(0, 7) ? '--pink' : '--sea'})` }), sv('text', { class: 'lbl', x: x + bw / 2, y: top - 6, 'text-anchor': 'middle' }, d.ses));
+    if (d.ses) svg.append(sv('path', { d: `M${a} ${y(0)}V${top + r}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}V${y(0)}Z`, style: 'fill:' + yearColor(d.mes.slice(0, 4)) }), sv('text', { class: 'lbl', x: x + bw / 2, y: top - 6, 'text-anchor': 'middle' }, d.ses));
     if (i % step === 0) svg.append(sv('text', { x: Math.min(x + bw / 2, W - 22), y: H - 10, 'text-anchor': 'middle' }, mes(d.mes)));
     const hit = sv('rect', { class: 'hit', x, width: bw, y: m.t, height: H - m.t - m.b, fill: 'transparent' });
     hit.onpointermove = ev => {
@@ -295,6 +297,7 @@ function drawMes() {
     svg.append(hit);
   });
   box.replaceChildren(svg, tip);
+  $('years').replaceChildren(...[...new Set(meses.filter(d => d.ses).map(d => d.mes.slice(0, 4)))].map(y => { const s = el('span'); s.append(el('i', { style: 'background:' + yearColor(y) }), y); return s; }));
 }
 function drawZona() {
   const box = $('ch-zona'), W = box.clientWidth || 400, row = 34, svg = sv('svg', { viewBox: `0 0 ${W} ${zonas.length * row}`, role: 'img', 'aria-label': 'Horas de wing foil por zona' });
@@ -352,7 +355,7 @@ function field(canvas, count, alpha, calmTop) {
     step(dt, gust) {
       ctx.clearRect(0, 0, W, H);
       ctx.lineCap = 'round';
-      const from = calmTop ? 0 : scrollY - canvas.offsetParent.offsetTop - 100, to = from + innerHeight + 200;
+      const from = calmTop ? 0 : scrollY - canvas.parentElement.offsetTop - 100, to = from + innerHeight + 200;
       list.forEach((s, i) => {
         s.x += s.v * (.35 + gust) * dt;
         if (s.x - s.len > W + 60) { list[i] = make(false); return; }

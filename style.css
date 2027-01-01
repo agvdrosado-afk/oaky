@@ -13,7 +13,13 @@
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.5 "Segoe UI", system-ui, sans-serif; }
 #tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.phone #tools { flex-direction: column; align-items: stretch; }
+/* En el teléfono los botones van arriba, en su propia fila, y los iconos debajo: así nunca se tapan. */
+.phone header { flex-wrap: wrap; align-items: center; }
+.phone #corner { display: contents; }
+.phone #status { flex: 1 1 110px; }
+.phone #tools { order: 1; margin-left: auto; }
+.phone .apps { order: 2; flex: none; margin-right: auto; }
+.phone #help { order: 3; flex: 1 0 100%; }
 .phone #tools button { padding: 7px 12px; font-size: 15px; }
 .phone #wind { width: calc(100% - 12px); max-height: calc(100% - 12px); padding: 14px; }
 .phone #windSummary { margin: 8px 0; font-size: 16px; }
@@ -22,7 +28,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.5 "Seg
 .phone #windDays button { padding: 5px 9px; font-size: 14px; }
 header { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 14px 20px; }
 #corner { flex: 1; min-width: 0; display: grid; justify-items: start; gap: 8px; }
-.apps { display: grid; grid-template-columns: repeat(3, auto); gap: 8px 14px; }   /* el cuarto queda debajo del primero, el wing */
+.apps { display: grid; justify-content: start; grid-template-columns: repeat(3, auto); gap: 8px 14px; }   /* el cuarto queda debajo del primero, el wing */
 .app { display: grid; justify-items: center; gap: 2px; padding: 0; border: 0; background: none; color: var(--soft); font-size: 14px; line-height: 1.2; }
 .app img { display: block; border-radius: 15px; box-shadow: 0 2px 6px rgb(0 0 0 / .2); }
 #help { padding: 0; border: 0; }
