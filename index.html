@@ -32,6 +32,7 @@
       <button id="wing" class="app" aria-label="Viento para wing"><img src="wing-192.png" alt="" width="64" height="64"><span>Viento</span></button>
       <button id="dive" class="app" aria-label="Mis inmersiones"><img src="buceo-192.png" alt="" width="64" height="64"><span>Buceo</span></button>
       <button id="bike" class="app" aria-label="Mis rutas en bici"><img src="bici-192.png" alt="" width="64" height="64"><span>Bici</span></button>
+      <button id="foil" class="app" aria-label="Mis sesiones de wing foil"><img src="wingfoil-192.png" alt="" width="64" height="64"><span>Wing foil</span></button>
     </div>
     <details id="help">
       <summary>Cómo hablarme</summary>
@@ -118,6 +119,16 @@
             <dd>«Añade el embalse de Iznájar a los sitios de wing»</dd>
           </dl>
           <p class="note">Cuéntale también los días malos: así acierta más.</p>
+        </details>
+        <details name="ayuda">
+          <summary>Sesiones de wing foil</summary>
+          <dl>
+            <dt>Abrir</dt>
+            <dd>«Ábreme mis sesiones de wing foil»</dd>
+            <dt>Traer lo nuevo</dt>
+            <dd>«Actualiza mis sesiones de wing foil»</dd>
+          </dl>
+          <p class="note">Las cojo del calendario cuando terminan. Apúntalas como siempre, con su número y su hora: «48º wing foil Rules 5,5 m».</p>
         </details>
         <details name="ayuda">
           <summary>Bici</summary>
@@ -221,6 +232,11 @@
 <dialog id="bikes" class="logbook" aria-label="Mis rutas en bici">
   <div class="logbookHead"><button>Cerrar</button></div>
   <iframe title="Mis rutas en bici" data-src="bici.html"></iframe>
+</dialog>
+
+<dialog id="foils" class="logbook" aria-label="Mis sesiones de wing foil">
+  <div class="logbookHead"><button>Cerrar</button></div>
+  <iframe title="Mis sesiones de wing foil" data-src="wingfoil.html"></iframe>
 </dialog>
 
 <dialog id="settings" aria-labelledby="settingsTitle">

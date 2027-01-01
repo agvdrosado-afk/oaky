@@ -11,7 +11,8 @@ import { setupWind, allSpots, pastHours, windMessage } from './viento.js';
 import { interpretWing } from './parser-wing.js';
 import { days as wingDays, saveDay, saveSpot, sameDay, dropDay, findSpot, searchSpot, realWind, lessons, describeDay } from './aprender.js';
 import { read as readRides } from './bici-datos.js';
-import { laptop, garminStatus, garminConnect, garminSync, garminForget, garminText, driveOn, driveReady, driveSync, wingSync, contactSync } from './sincro.js';
+import { laptop, garminStatus, garminConnect, garminSync, garminForget, garminText, driveOn, driveReady, driveSync, wingSync, contactSync, spokenList } from './sincro.js';
+import { pick as isFoil } from './wingfoil-datos.js';
 import { askLog, answerLog, logTitle, logFacts } from './preguntas.js';
 import { crearOaky } from './oaky.js';
 
@@ -307,6 +308,8 @@ function ask(message, preview, run, extra) {
 // ---------- Órdenes ----------
 const YES = /^(?:(?:si|vale|ok|okay|confirma|confirmar|confirmo|confirmado|correcto|adelante|claro|hazlo|perfecto|de acuerdo)\s*)+$/;
 const NO = /^(?:(?:no|cancela|cancelar|olvidalo|dejalo|nada|para)\s*)+$/;
+const FOIL_OPEN = /^(?:(?:abre|abreme|abrir|muestra|muestrame|ensename|ver|quiero ver|mira) )?(?:(?:mis?|las?|el) )*(?:sesiones (?:de |del |con )?(?:wing ?foil|wing|foil)|wing ?foil)$/;
+const FOIL_SYNC = /^(?:actualiza|sincroniza)(?:r|me)? (?:(?:mis?|las?|el) )*(?:sesiones (?:de |del |con )?)?(?:wing ?foil|wing|foil)$/;
 const plain = s => fold(s).replace(/[.,;!?¡¿]/g, ' ').replace(/\s+/g, ' ').trim();
 const ORDER = [/\b(?:1|uno|una|primer[oa]?)\b/, /\b(?:2|dos|segund[oa])\b/, /\b(?:3|tres|tercer[oa]?)\b/, /\b(?:4|cuatro|cuart[oa])\b/, /\b(?:5|cinco|quint[oa])\b/];
 
@@ -333,6 +336,9 @@ async function handle(heard) {
   lastPhrase = heard;
   const picked = choices?.tasks && pickTask(f);
   if (picked) return proposeTask(picked.task, choices.tasks, picked.act);
+  // El cuaderno de sesiones del calendario; "mis días de wing" es lo que Oaky aprende del viento.
+  if (FOIL_OPEN.test(f)) { reset(); return openLogbook('foils'); }
+  if (FOIL_SYNC.test(f)) { reset(); return guarded(async () => say(await updateFoil()), () => handle(heard)); }
   // Días de wing ya navegados: "hoy en Rules se ha navegado con 5,5 de 1 a 4".
   const wing = interpretWing(heard, new Date(), allSpots());
   if (wing) { reset(); return wing.type === 'error' ? notUnderstood(wing.message) : guarded(() => runWing(wing), () => handle(heard)); }
@@ -942,15 +948,16 @@ async function syncAll(force) {
       } else if (force && !garminOn) said.push('Falta la clave de Garmin. Se pone en Ajustes, «Bici, buceo y móvil».');
     }
   } catch (e) { if (force) said.push(e.message); else if (e.code === 'clave') $('answer').textContent = e.message; console.warn(e.message); }
+  try { await readFoil(); } catch (e) { console.warn(e.message); }
   if (driveReady(cal)) {
     try {
       await sendWing();
       await sendContacts();
       const { got, empty, ...info } = await driveSync(cal);
       driveInfo = info;
-      if (!laptop) { if (got.includes('bici.csv')) reloadLogbook('bikes'); if (got.includes('inmersiones.json')) reloadLogbook('dives'); }
+      if (!laptop) { if (got.includes('bici.csv')) reloadLogbook('bikes'); if (got.includes('wingfoil.json')) reloadLogbook('foils'); if (got.includes('inmersiones.json')) reloadLogbook('dives'); }
       const where = info.account ? ` en el Drive de ${info.account}` : ' en Drive';
-      said.push(laptop ? (info.names.length ? `Todo está listo para tus otros aparatos: ${info.names.join(' e ')}${where}.` : `No he conseguido guardar nada${where}.`) : got.length ? 'He recibido los datos nuevos del portátil.' : empty ? `No hay nada${where}. Mira en el portátil si usa esa misma cuenta.` : 'Este teléfono ya está al día.');
+      said.push(laptop ? (info.names.length ? `Todo está listo para tus otros aparatos: ${spokenList(info.names)}${where}.` : `No he conseguido guardar nada${where}.`) : got.length ? 'He recibido los datos nuevos del portátil.' : empty ? `No hay nada${where}. Mira en el portátil si usa esa misma cuenta.` : 'Este teléfono ya está al día.');
     } catch (e) { if (force) { if (e instanceof AuthNeeded) throw e; said.push(e.message); } console.warn(e.message); }
   } else if (force) {
     if (driveOn()) { if (cal) throw new AuthNeeded(); } else if (!laptop) said.push('Para recibir los datos del portátil, activa «Compartir por mi Google Drive» en Ajustes, «Bici, buceo y móvil».');
@@ -965,10 +972,10 @@ function reloadLogbook(id) {
 async function showSync() {
   $('garminBox').hidden = !laptop;
   $('driveOn').checked = driveOn();
-  $('driveWhat').textContent = laptop ? 'Deja tus rutas y tus inmersiones en una carpeta oculta de tu Google Drive, para que lleguen al teléfono. Oaky no puede ver el resto de tu Drive.' : 'Recoge las rutas y las inmersiones que el portátil deja en una carpeta oculta de tu Google Drive. Oaky no puede ver el resto de tu Drive.';
+  $('driveWhat').textContent = laptop ? 'Deja tus rutas, tus sesiones de wing foil y tus inmersiones en una carpeta oculta de tu Google Drive, para que lleguen al teléfono. Oaky no puede ver el resto de tu Drive.' : 'Recoge las rutas, las sesiones de wing foil y las inmersiones que el portátil deja en una carpeta oculta de tu Google Drive. Oaky no puede ver el resto de tu Drive.';
   const at = localStorage.getItem('drive_hora');
   $('driveState').textContent = !driveOn() ? '' : !driveReady(cal) ? 'Falta pulsar Conectar y aceptar el permiso de Drive.' : at ? 'Última vez: ' + clock(at) + '.' : '';
-  if (driveOn() && driveInfo) $('driveState').textContent += ` Cuenta: ${driveInfo.account || 'desconocida'}. Proyecto: ${driveInfo.project}. En Drive hay: ${driveInfo.names.join(' e ') || 'nada'}.`;
+  if (driveOn() && driveInfo) $('driveState').textContent += ` Cuenta: ${driveInfo.account || 'desconocida'}. Proyecto: ${driveInfo.project}. En Drive hay: ${spokenList(driveInfo.names) || 'nada'}.`;
   if (!laptop || demo) return;
   try {
     const s = await garminStatus();
@@ -1141,11 +1148,28 @@ async function tellStation() {
 document.addEventListener('click', ev => { if ($('help').open && !$('help').contains(ev.target)) $('help').open = false; });
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('help').open) { $('help').open = false; $('help').querySelector('summary').focus(); } });
 
-// ---------- Buceo y bici ----------
+// ---------- Sesiones de wing foil ----------
+// Copia en este aparato los eventos de wing y de foil del calendario; wingfoil.html los junta con las sesiones guardadas.
+async function readFoil() {
+  if (demo || !cal?.connected) return false;
+  const from = new Date(2025, 3, 1), to = addDays(midnight(new Date()), 1), found = new Map();
+  for (const word of ['wing', 'foil', 'wingfoil']) for (const e of await cal.list(from, to, word)) if (isFoil(e)) found.set(e.id, { id: e.id, title: e.title, start: e.start.toISOString(), end: e.end.toISOString() });
+  localStorage.setItem('wingfoil_cal', JSON.stringify({ at: new Date().toISOString(), events: [...found.values()] }));
+  return true;
+}
+async function updateFoil() {
+  if (demo) return 'En la demostración no leo tu calendario.';
+  if (!cal) { openSettings(); return 'Primero hay que configurar el acceso a Google Calendar.'; }
+  if (!await readFoil()) throw new AuthNeeded();
+  return 'Ya he leído tus sesiones de wing foil del calendario. Pulsa el icono «Wing foil» para verlas.';
+}
+
+// ---------- Buceo, bici y wing foil ----------
 function openLogbook(id) {
   if (rec) rec.cancel();
   quiet();
   const box = $(id), page = box.querySelector('iframe');
+  if (id === 'foils') readFoil().catch(e => { console.warn(e.message); refresh(); });   // la página se entera sola cuando termina
   if (!laptop) syncAll();
   if (!page.src) page.src = page.dataset.src;   // se carga la primera vez que se abre
   box.querySelector('button').onclick = () => box.close();
@@ -1175,6 +1199,7 @@ async function answerLogbook(q) {
 }
 $('dive').onclick = () => openLogbook('dives');
 $('bike').onclick = () => openLogbook('bikes');
+$('foil').onclick = () => openLogbook('foils');
 
 // Arrastrar a Oaky lo gira; solo un clic limpio (o el teclado) empieza a escuchar.
 $('mic').onclick = ev => { if (!ev.detail || !oaky.arrastrado()) listen(); };

@@ -92,13 +92,14 @@ export class GoogleCalendar {
     return res.status === 204 ? null : res.json();
   }
 
-  async list(from, to) {
+  // q: solo los eventos con esa palabra.
+  async list(from, to, q) {
     const out = [];
     let pageToken;
     do {
       const r = await this.call('GET', '', {
         timeMin: from.toISOString(), timeMax: to.toISOString(), singleEvents: 'true', orderBy: 'startTime',
-        maxResults: '2500', ...(pageToken && { pageToken }),
+        maxResults: '2500', ...(q && { q }), ...(pageToken && { pageToken }),
       });
       out.push(...(r.items || []).filter(e => e.status !== 'cancelled' && e.start).map(fromGoogle));
       pageToken = r.nextPageToken;

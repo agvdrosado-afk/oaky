@@ -22,7 +22,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.5 "Seg
 .phone #windDays button { padding: 5px 9px; font-size: 14px; }
 header { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 14px 20px; }
 #corner { flex: 1; min-width: 0; display: grid; justify-items: start; gap: 8px; }
-.apps { display: flex; gap: 14px; }
+.apps { display: grid; grid-template-columns: repeat(3, auto); gap: 8px 14px; }   /* el cuarto queda debajo del primero, el wing */
 .app { display: grid; justify-items: center; gap: 2px; padding: 0; border: 0; background: none; color: var(--soft); font-size: 14px; line-height: 1.2; }
 .app img { display: block; border-radius: 15px; box-shadow: 0 2px 6px rgb(0 0 0 / .2); }
 #help { padding: 0; border: 0; }
@@ -70,6 +70,7 @@ select { font: inherit; margin-left: 6px; padding: 6px 10px; border: 1px solid v
 dialog { max-width: 560px; width: calc(100% - 32px); padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); }
 .logbook { width: calc(100% - 24px); max-width: 1240px; height: calc(100% - 24px); max-height: none; padding: 0; border: 0; overflow: hidden; background: #2f9fc4; }
 #bikes { background: #1f7a4c; }
+#foils { background: #43206f; }
 .logbook[open] { display: flex; flex-direction: column; }
 .logbookHead { display: flex; justify-content: flex-end; padding: 8px 12px 0; }
 .logbookHead button { padding: 5px 14px; border-color: #ffffff80; background: rgb(0 0 0 / .45); color: #fff; }

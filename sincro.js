@@ -3,12 +3,14 @@
 // Teléfono: las recoge de esa carpeta. Oaky no puede ver ningún otro archivo de Drive.
 import { AuthNeeded } from './calendar.js';
 import { read as readRides } from './bici-datos.js';
+import { readBook as readFoil } from './wingfoil-datos.js';
 import { readDiary, writeDiary, mergeDiary, validDiary } from './aprender.js';
 import { readBook, writeBook, mergeBook, validBook } from './whatsapp.js';
 
 export const laptop = location.hostname === 'localhost';
 const FILES = [
   { name: 'bici.csv', url: '/bici.csv', key: 'bici_garmin', ok: t => !!readRides(t) },
+  { name: 'wingfoil.json', url: '/wingfoil.json', key: 'wingfoil', ok: t => !!readFoil(t) },
   { name: 'inmersiones.json', url: '/inmersiones.json', key: 'inmersiones', ok: t => { try { const l = JSON.parse(t); return Array.isArray(l) && l.length > 0 && l.every(d => d.id && d.date); } catch { return false; } } },
 ];
 
@@ -103,6 +105,7 @@ async function pull(google) {
   }
   return { got, empty: !remote.length };
 }
+export const spokenList = l => l.join(', ').replace(/, ([^,]*)$/, (_, x) => (/^i/.test(x) ? ' e ' : ' y ') + x);
 // Devuelve los archivos que han cambiado en este aparato o se han enviado desde él.
 export async function driveSync(google) {
   const r = laptop ? { got: await push(google), empty: false } : await pull(google);
@@ -111,6 +114,6 @@ export async function driveSync(google) {
   const files = await list(google), who = await call(google, 'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)').then(x => x.json(), () => null);
   r.account = who?.user?.emailAddress || '';
   r.project = google.clientId.split('-')[0];
-  r.names = FILES.filter(f => files.some(x => x.name === f.name)).map(f => (f.name === 'bici.csv' ? 'rutas' : 'inmersiones'));
+  r.names = FILES.filter(f => files.some(x => x.name === f.name)).map(f => ({ 'bici.csv': 'rutas', 'wingfoil.json': 'sesiones de wing foil' }[f.name] || 'inmersiones'));
   return r;
 }
