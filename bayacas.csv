@@ -152,3 +152,5 @@ timestamp_cet,forecast_wind_kmh,forecast_gust_kmh,forecast_dir,forecast_model,ac
 2027-01-01T23:30+01:00,11.2,17.7,281,ICON-EU (Open-Meteo) interpolado entre horas,NA,NA,NA,NA,NA,NA,NA
 2027-01-02T00:00+01:00,10.9,16.9,279,ICON-EU (Open-Meteo),2027-01-01T23:56+01:00,3,NA,338,-7.9,NA,24
 2027-01-02T00:30+01:00,11,17.1,281,ICON-EU (Open-Meteo) interpolado entre horas,2027-01-02T00:26+01:00,2,NA,360,-9,NA,24
+2027-01-02T01:00+01:00,10.7,19.4,290,ICON-EU (Open-Meteo),NA,NA,NA,NA,NA,NA,NA
+2027-01-02T01:30+01:00,11.6,19.8,285,ICON-EU (Open-Meteo) interpolado entre horas,2027-01-02T01:16+01:00,2,NA,360,-9.6,NA,10
